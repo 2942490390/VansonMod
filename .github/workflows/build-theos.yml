@@ -1,0 +1,116 @@
+name: Build Theos Package
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      scheme:
+        description: "Build scheme"
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - rootless
+          - roothide
+          - rootfull
+
+permissions:
+  contents: read
+
+env:
+  GITHUB_ACTIONS: "true"
+  FINALPACKAGE: "1"
+  DEBUG: "0"
+
+jobs:
+  prepare:
+    name: Resolve schemes
+    runs-on: ubuntu-latest
+    outputs:
+      schemes: ${{ steps.select.outputs.schemes }}
+    steps:
+      - name: Select matrix
+        id: select
+        run: |
+          scheme="${{ github.event.inputs.scheme }}"
+          case "$scheme" in
+            rootless|roothide|rootfull)
+              echo "schemes=[\"$scheme\"]" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo 'schemes=["rootless","roothide","rootfull"]' >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
+  build:
+    name: build-${{ matrix.scheme }}
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: ${{ fromJSON(needs.prepare.outputs.schemes) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Theos
+        uses: waruhachi/theos-action@v2.6.5
+        with:
+          theos-src: "theos/theos"
+          theos-branch: "master"
+          sdks-src: "theos/sdks"
+          sdks-branch: "master"
+          altlist: "true"
+          orion: "true"
+
+      - name: Clean workspace
+        run: |
+          rm -rf .theos packages
+          make clean || true
+
+      - name: Build (${{ matrix.scheme }})
+        run: |
+          case "${{ matrix.scheme }}" in
+            rootless)
+              make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
+              ;;
+            roothide)
+              make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64
+              ;;
+            rootfull)
+              make clean package FINALPACKAGE=1 ARCHS=arm64
+              ;;
+            *)
+              echo "unknown scheme: ${{ matrix.scheme }}" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: List packages
+        run: |
+          ls -la packages || true
+          find packages -maxdepth 1 -name "*.deb" -print 2>/dev/null || true
+
+      - name: Upload debs
+        uses: actions/upload-artifact@v4
+        with:
+          name: VansonMod-${{ matrix.scheme }}
+          path: packages/*.deb
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.scheme }}
+          path: .theos/
+          retention-days: 7
+          if-no-files-found: warn

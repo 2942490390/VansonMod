@@ -1,0 +1,25 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+/// Phase 8 · Agent 配置数据模型。
+/// 非敏感项存 NSUserDefaults；api_key 与 MCP Bearer Token 只存 Keychain。
+@interface VMAgentSettings : NSObject
+
++ (instancetype)sharedSettings;
+
+@property (nonatomic, copy) NSString *llmBaseURL;       // 默认 https://api.openai.com/v1
+@property (nonatomic, copy) NSString *llmModel;         // 默认空（需用户填写）
+@property (nonatomic, copy) NSString *llmThinkingLevel; // 仅存储，Phase 8 不发送
+@property (nonatomic, assign) BOOL mcpEnabled;          // 默认 NO
+@property (nonatomic, assign) int mcpPort;              // 默认 8765
+
+@property (nonatomic, copy, readonly, nullable) NSString *apiKey;
+- (BOOL)setApiKey:(nullable NSString *)key error:(NSError **)err;
+
+@property (nonatomic, copy, readonly, nullable) NSString *mcpBearerToken;
+- (void)regenerateMCPToken;
+
+@end
+
+NS_ASSUME_NONNULL_END
