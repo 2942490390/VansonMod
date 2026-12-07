@@ -140,7 +140,11 @@ static NSError *VMAgentError(VMAgentOrchestratorErrorCode code, NSString *messag
 - (void)runWithGoal:(NSString *)goal
           llmConfig:(NSDictionary *)config
          completion:(VMAgentCompletion)completion {
-  VMAgentCompletion done = completion ? [completion copy] : ^(NSDictionary *r, NSError *e) {};
+  VMAgentCompletion done = completion;
+  if (!done) {
+    done = ^(NSDictionary *result, NSError *error) {
+    };
+  }
   if (goal.length == 0) {
     done(nil, VMAgentError(VMAgentOrchestratorErrorInvalidConfig, @"goal is empty"));
     return;
