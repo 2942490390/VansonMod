@@ -15,16 +15,16 @@ typedef NS_ENUM(NSInteger, VMKeychainErrorCode) {
 
 + (nullable NSString *)stringForKey:(NSString *)key
                             service:(NSString *)service
-                              error:(NSError **)err;
+                              error:(NSError * _Nullable * _Nullable)err;
 
 + (BOOL)setString:(NSString *)value
            forKey:(NSString *)key
           service:(NSString *)service
-            error:(NSError **)err;
+            error:(NSError * _Nullable * _Nullable)err;
 
 + (BOOL)deleteItemWithKey:(NSString *)key
                   service:(NSString *)service
-                    error:(NSError **)err;
+                    error:(NSError * _Nullable * _Nullable)err;
 
 @end
 

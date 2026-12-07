@@ -31,7 +31,7 @@ static const NSUInteger kVMElicitationMessageCap = 300;
 - (void)requestApprovalForTool:(NSString *)toolName
                           args:(NSDictionary *)args
                     completion:(VMElicitationHandler)completion {
-  VMElicitationHandler handler = [completion copy];
+  VMElicitationHandler handler = completion;
   dispatch_async(dispatch_get_main_queue(), ^{
     UIViewController *host = [self vm_topViewController];
     if (!host || host.view.window == nil) {

@@ -228,15 +228,17 @@ static VMToolGuard VMAddressGuard(void) {
   }
 
   NSDictionary *callArgs = args ?: @{};
-  if (def.guard && !def.guard(callArgs, err)) {
-    if (err && !*err) {
-      *err = VMToolError(VMToolRegistryErrorGuardRejected,
-                         [NSString stringWithFormat:@"tool '%@' guard rejected the call", name]);
+  NSError *guardError = nil;
+  if (def.guard && !def.guard(callArgs, &guardError)) {
+    if (err) {
+      *err = guardError ?: VMToolError(VMToolRegistryErrorGuardRejected,
+                                       [NSString stringWithFormat:@"tool '%@' guard rejected the call", name]);
     }
     return nil;
   }
-  if (![[VMMiddleware shared] allowTool:name error:err]) {
-    if (err && !*err) *err = VMToolError(VMToolRegistryErrorRateLimited, @"rate limited");
+  NSError *rateError = nil;
+  if (![[VMMiddleware shared] allowTool:name error:&rateError]) {
+    if (err) *err = rateError ?: VMToolError(VMToolRegistryErrorRateLimited, @"rate limited");
     return nil;
   }
 
