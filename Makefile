@@ -130,25 +130,49 @@ VansonMod_CODESIGN_FLAGS = -SVansonMod.entitlements
 
 include $(THEOS_MAKE_PATH)/application.mk
 
+# TIPA（TrollStore）打包
+# 独立目标：make tipa
+# package 完成后自动触发；SKIP_TIPA=1 可跳过（保持原有行为）
+TIP_OBJ_DIR := $(if $(THEOS_OBJ_DIR),$(THEOS_OBJ_DIR),.theos/obj)
+TIP_VERSION := $(shell grep -i "Version:" control 2>/dev/null | awk '{print $$2}')
+TIP_VERSION := $(if $(TIP_VERSION),$(TIP_VERSION),unknown)
+TIP_OUTPUT := ./packages/$(APPLICATION_NAME)_v$(TIP_VERSION).tipa
+
+.PHONY: tipa
+
+tipa::
+	@set -e; \
+	APP=""; \
+	for candidate in \
+		".theos/_/Applications/$(APPLICATION_NAME).app" \
+		".theos/_/var/jb/Applications/$(APPLICATION_NAME).app" \
+		"$(TIP_OBJ_DIR)/$(APPLICATION_NAME).app" \
+		"$(TIP_OBJ_DIR)/arm64/$(APPLICATION_NAME).app" \
+		".theos/obj/debug/$(APPLICATION_NAME).app" \
+		".theos/obj/$(APPLICATION_NAME).app"; do \
+		if [ -d "$$candidate" ] && [ -f "$$candidate/Info.plist" ]; then APP="$$candidate"; break; fi; \
+	done; \
+	if [ -z "$$APP" ]; then \
+		APP=$$(find .theos -type d -name "$(APPLICATION_NAME).app" 2>/dev/null | head -n 1); \
+	fi; \
+	if [ -z "$$APP" ]; then \
+		echo "错误：找不到 $(APPLICATION_NAME).app，请先执行 make package"; \
+		exit 1; \
+	fi; \
+	echo "使用 App Bundle: $$APP"; \
+	rm -rf Payload; \
+	mkdir -p Payload; \
+	cp -R "$$APP" Payload/; \
+	mkdir -p ./packages; \
+	rm -f "$(TIP_OUTPUT)"; \
+	zip -qry "$(TIP_OUTPUT)" Payload; \
+	rm -rf Payload; \
+	echo "TIPA 已生成: $(TIP_OUTPUT)"
+
 # 打包脚本
 after-package::
 ifeq ($(SKIP_TIPA),1)
 	@echo "跳过 TIPA..."
 else
-	@echo "正在处理 TIPA..."
-	@rm -rf Payload
-	@mkdir Payload
-	@if [ -d ".theos/_/Applications/$(APPLICATION_NAME).app" ]; then \
-		cp -r ".theos/_/Applications/$(APPLICATION_NAME).app" Payload/; \
-	elif [ -d ".theos/obj/debug/$(APPLICATION_NAME).app" ]; then \
-		cp -r ".theos/obj/debug/$(APPLICATION_NAME).app" Payload/; \
-	else \
-		cp -r ".theos/obj/$(APPLICATION_NAME).app" Payload/; \
-	fi
-	@$(eval VERSION := $(shell grep -i "Version:" control | awk '{print $$2}'))
-	@echo "检测到版本号: $(VERSION)"
-	@rm -f "./packages/$(APPLICATION_NAME)_v$(VERSION).tipa"
-	@zip -r "./packages/$(APPLICATION_NAME)_v$(VERSION).tipa" Payload
-	@rm -rf Payload
-	@echo "打包完成！"
+	@$(MAKE) --no-print-directory tipa
 endif

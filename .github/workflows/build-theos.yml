@@ -81,7 +81,7 @@ jobs:
               make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
               ;;
             rootfull)
-              make clean package FINALPACKAGE=1 ARCHS=arm64
+              make clean package FINALPACKAGE=1 ARCHS=arm64 SKIP_TIPA=1
               ;;
             *)
               echo "unknown scheme: ${{ matrix.scheme }}" >&2
@@ -89,10 +89,16 @@ jobs:
               ;;
           esac
 
+      - name: Build TIPA (rootless only)
+        if: matrix.scheme == 'rootless'
+        continue-on-error: true
+        run: |
+          make tipa
+
       - name: List packages
         run: |
           ls -la packages || true
-          find packages -maxdepth 1 -name "*.deb" -print 2>/dev/null || true
+          find packages -maxdepth 1 \( -name "*.deb" -o -name "*.tipa" \) -print 2>/dev/null || true
 
       - name: Upload debs
         uses: actions/upload-artifact@v4
@@ -101,6 +107,15 @@ jobs:
           path: packages/*.deb
           retention-days: 14
           if-no-files-found: error
+
+      - name: Upload TIPA (rootless only)
+        if: matrix.scheme == 'rootless'
+        uses: actions/upload-artifact@v4
+        with:
+          name: VansonMod-tipa-rootless
+          path: packages/*.tipa
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: Upload build logs
         if: failure()
