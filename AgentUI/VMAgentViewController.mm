@@ -143,7 +143,7 @@ static const NSUInteger kVMConsoleArgCap = 240;
   self.goalField.text = @"";
   [self vm_setBusy:YES];
 
-  __weak typeof(self) weakSelf = self;
+  __weak VMAgentViewController *weakSelf = self;
   [VMAgentOrchestrator shared].eventHandler = ^(NSDictionary *event) {
     [weakSelf vm_handleEvent:event];
   };
