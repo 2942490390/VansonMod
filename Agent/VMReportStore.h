@@ -40,7 +40,6 @@ typedef NS_ENUM(NSInteger, VMReportStoreErrorCode) {
                                             limit:(int)limit
                                             error:(NSError **)err;
 
-@discardableResult
 - (NSUInteger)cleanupExpiredReports;
 
 @end

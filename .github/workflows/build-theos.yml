@@ -16,7 +16,6 @@ on:
         options:
           - all
           - rootless
-          - roothide
           - rootfull
 
 permissions:
@@ -39,11 +38,11 @@ jobs:
         run: |
           scheme="${{ github.event.inputs.scheme }}"
           case "$scheme" in
-            rootless|roothide|rootfull)
+            rootless|rootfull)
               echo "schemes=[\"$scheme\"]" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo 'schemes=["rootless","roothide","rootfull"]' >> "$GITHUB_OUTPUT"
+              echo 'schemes=["rootless","rootfull"]' >> "$GITHUB_OUTPUT"
               ;;
           esac
 
@@ -80,9 +79,6 @@ jobs:
           case "${{ matrix.scheme }}" in
             rootless)
               make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
-              ;;
-            roothide)
-              make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64
               ;;
             rootfull)
               make clean package FINALPACKAGE=1 ARCHS=arm64
