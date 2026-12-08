@@ -10,6 +10,12 @@
 @property (nonatomic, strong) UILabel *tokenLabel;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIButton *regenerateButton;
+@property (nonatomic, strong) UIButton *revealButton;
+@property (nonatomic, strong) UIButton *copyButton;
+@property (nonatomic, assign) BOOL tokenRevealed;
+
+- (NSString *)vm_displayToken;
+- (void)vm_setCopyButtonTitle:(NSString *)title;
 
 @end
 
@@ -65,6 +71,16 @@
                             action:@selector(vm_regenerateToken)
                   forControlEvents:UIControlEventTouchUpInside];
 
+  self.revealButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.revealButton setTitle:@"显示" forState:UIControlStateNormal];
+  [self.revealButton addTarget:self action:@selector(vm_toggleReveal) forControlEvents:UIControlEventTouchUpInside];
+  [self.revealButton setContentHuggingPriority:UILayoutPriorityRequired
+                                      forAxis:UILayoutConstraintAxisHorizontal];
+
+  self.copyButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.copyButton setTitle:@"复制 Token" forState:UIControlStateNormal];
+  [self.copyButton addTarget:self action:@selector(vm_copyToken) forControlEvents:UIControlEventTouchUpInside];
+
   self.statusLabel = [[UILabel alloc] init];
   self.statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
   self.statusLabel.textColor = [UIColor secondaryLabelColor];
@@ -72,13 +88,23 @@
 }
 
 - (UIStackView *)vm_contentStack {
-  UIStackView *tokenLine = [[UIStackView alloc] initWithArrangedSubviews:@[ self.tokenLabel, self.regenerateButton ]];
+  UIStackView *tokenLine = [[UIStackView alloc] initWithArrangedSubviews:@[ self.tokenLabel, self.revealButton ]];
   tokenLine.axis = UILayoutConstraintAxisHorizontal;
   tokenLine.spacing = 8;
   tokenLine.alignment = UIStackViewAlignmentCenter;
 
+  UIStackView *tokenActions = [[UIStackView alloc] initWithArrangedSubviews:@[ self.copyButton, self.regenerateButton ]];
+  tokenActions.axis = UILayoutConstraintAxisHorizontal;
+  tokenActions.distribution = UIStackViewDistributionFillEqually;
+  tokenActions.spacing = 8;
+
+  UIStackView *tokenStack = [[UIStackView alloc] initWithArrangedSubviews:@[ tokenLine, tokenActions ]];
+  tokenStack.axis = UILayoutConstraintAxisVertical;
+  tokenStack.spacing = 6;
+
   UILabel *note = [[UILabel alloc] init];
   note.text = @"服务仅绑定 127.0.0.1；Token 存于 Keychain，重新生成后旧 Token 立即失效。"
+              @"点「显示」查看完整 Token，点「复制 Token」后粘贴到 CodeBuddy 的 mcp.json。"
               @"修改端口时若服务在运行会自动重启。";
   note.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
   note.textColor = [UIColor tertiaryLabelColor];
@@ -87,7 +113,7 @@
   UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
     [self vm_rowWithTitle:@"启用 MCP Server" control:self.enableSwitch],
     [self vm_rowWithTitle:@"端口" control:self.portField],
-    [self vm_titledStack:@"Bearer Token" content:tokenLine],
+    [self vm_titledStack:@"Bearer Token" content:tokenStack],
     [self vm_titledStack:@"状态" content:self.statusLabel],
     note,
   ]];
@@ -140,7 +166,8 @@
   if (![self.portField isFirstResponder]) {
     self.portField.text = [NSString stringWithFormat:@"%d", settings.mcpPort];
   }
-  self.tokenLabel.text = [self vm_maskToken:settings.mcpBearerToken];
+  self.tokenLabel.text = [self vm_displayToken];
+  [self.revealButton setTitle:(self.tokenRevealed ? @"隐藏" : @"显示") forState:UIControlStateNormal];
 
   VMMCPServer *server = [VMMCPServer shared];
   if (server.isRunning) {
@@ -153,6 +180,12 @@
   }
 }
 
+- (NSString *)vm_displayToken {
+  NSString *token = [VMAgentSettings sharedSettings].mcpBearerToken;
+  if (token.length == 0) return @"（未生成）";
+  return self.tokenRevealed ? token : [self vm_maskToken:token];
+}
+
 - (NSString *)vm_maskToken:(NSString *)token {
   if (token.length == 0) return @"（未生成）";
   if (token.length <= 8) return @"••••";
@@ -162,6 +195,29 @@
 }
 
 #pragma mark - 动作
+
+- (void)vm_toggleReveal {
+  self.tokenRevealed = !self.tokenRevealed;
+  [self vm_refresh];
+}
+
+- (void)vm_copyToken {
+  NSString *token = [VMAgentSettings sharedSettings].mcpBearerToken;
+  if (token.length == 0) {
+    [self vm_setCopyButtonTitle:@"尚未生成"];
+    return;
+  }
+  [UIPasteboard generalPasteboard].string = token;
+  [self vm_setCopyButtonTitle:@"已复制 ✓"];
+}
+
+- (void)vm_setCopyButtonTitle:(NSString *)title {
+  [self.copyButton setTitle:title forState:UIControlStateNormal];
+  __weak VMMCPSettingsViewController *weakSelf = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    [weakSelf.copyButton setTitle:@"复制 Token" forState:UIControlStateNormal];
+  });
+}
 
 - (void)vm_toggleChanged:(UISwitch *)sender {
   VMAgentSettings *settings = [VMAgentSettings sharedSettings];
