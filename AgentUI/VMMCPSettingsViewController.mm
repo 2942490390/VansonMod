@@ -11,7 +11,7 @@
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIButton *regenerateButton;
 @property (nonatomic, strong) UIButton *revealButton;
-@property (nonatomic, strong) UIButton *copyButton;
+@property (nonatomic, strong) UIButton *clipboardButton;
 @property (nonatomic, assign) BOOL tokenRevealed;
 
 - (NSString *)vm_displayToken;
@@ -77,9 +77,9 @@
   [self.revealButton setContentHuggingPriority:UILayoutPriorityRequired
                                       forAxis:UILayoutConstraintAxisHorizontal];
 
-  self.copyButton = [UIButton buttonWithType:UIButtonTypeSystem];
-  [self.copyButton setTitle:@"复制 Token" forState:UIControlStateNormal];
-  [self.copyButton addTarget:self action:@selector(vm_copyToken) forControlEvents:UIControlEventTouchUpInside];
+  self.clipboardButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.clipboardButton setTitle:@"复制 Token" forState:UIControlStateNormal];
+  [self.clipboardButton addTarget:self action:@selector(vm_copyToken) forControlEvents:UIControlEventTouchUpInside];
 
   self.statusLabel = [[UILabel alloc] init];
   self.statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
@@ -93,7 +93,7 @@
   tokenLine.spacing = 8;
   tokenLine.alignment = UIStackViewAlignmentCenter;
 
-  UIStackView *tokenActions = [[UIStackView alloc] initWithArrangedSubviews:@[ self.copyButton, self.regenerateButton ]];
+  UIStackView *tokenActions = [[UIStackView alloc] initWithArrangedSubviews:@[ self.clipboardButton, self.regenerateButton ]];
   tokenActions.axis = UILayoutConstraintAxisHorizontal;
   tokenActions.distribution = UIStackViewDistributionFillEqually;
   tokenActions.spacing = 8;
@@ -212,10 +212,10 @@
 }
 
 - (void)vm_setCopyButtonTitle:(NSString *)title {
-  [self.copyButton setTitle:title forState:UIControlStateNormal];
+  [self.clipboardButton setTitle:title forState:UIControlStateNormal];
   __weak VMMCPSettingsViewController *weakSelf = self;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-    [weakSelf.copyButton setTitle:@"复制 Token" forState:UIControlStateNormal];
+    [weakSelf.clipboardButton setTitle:@"复制 Token" forState:UIControlStateNormal];
   });
 }
 

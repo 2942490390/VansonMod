@@ -124,4 +124,5 @@ jobs:
           name: build-log-${{ matrix.scheme }}
           path: .theos/
           retention-days: 7
+          include-hidden-files: true
           if-no-files-found: warn
