@@ -18,6 +18,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL ceEnabled;           // 默认 NO
 @property (nonatomic, assign) int cePort;               // 默认 52736
 @property (nonatomic, assign) BOOL ceAllowRemoteWrite;  // 默认 NO
+@property (nonatomic, assign) BOOL ceLoopbackOnly;      // 默认 YES（固定仅回环，UI 不允许关闭）
+@property (nonatomic, assign) BOOL mcpLoopbackOnly;     // 默认 YES（固定仅回环，UI 不允许关闭）
+@property (nonatomic, assign) BOOL mcpBearerAuthEnabled;// 默认 YES（强制 Bearer 鉴权，UI 不允许关闭）
 
 @property (nonatomic, copy, readonly, nullable) NSString *apiKey;
 - (BOOL)setApiKey:(nullable NSString *)key error:(NSError **)err;

@@ -12,6 +12,9 @@ static NSString *const kVMAgentMCPAllowWriteKey = @"VMAgentMCPAllowWrite";
 static NSString *const kVMAgentCEEnabledKey = @"VMAgentCEEnabled";
 static NSString *const kVMAgentCEPortKey = @"VMAgentCEPort";
 static NSString *const kVMAgentCEAllowRemoteWriteKey = @"VMAgentCEAllowRemoteWrite";
+static NSString *const kVMAgentCELoopbackOnlyKey = @"VMAgentCELoopbackOnly";
+static NSString *const kVMAgentMCPLoopbackOnlyKey = @"VMAgentMCPLoopbackOnly";
+static NSString *const kVMAgentMCPBearerAuthEnabledKey = @"VMAgentMCPBearerAuthEnabled";
 
 static NSString *const kVMAgentLLMService = @"com.vanson.mod.agent.llm";
 static NSString *const kVMAgentLLMAccount = @"api_key";
@@ -134,6 +137,38 @@ static const int kVMAgentDefaultCEPort = 52736;
 - (void)setCeAllowRemoteWrite:(BOOL)ceAllowRemoteWrite {
   [[NSUserDefaults standardUserDefaults] setBool:ceAllowRemoteWrite
                                           forKey:kVMAgentCEAllowRemoteWriteKey];
+}
+
+/// 默认 YES：未持久化该键时返回 YES；显式写入 NO 也仍由服务端固定回环/强制鉴权兜底。
+- (BOOL)vm_boolDefaultingToYESForKey:(NSString *)key {
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  if ([defaults objectForKey:key] == nil) return YES;
+  return [defaults boolForKey:key];
+}
+
+- (BOOL)ceLoopbackOnly {
+  return [self vm_boolDefaultingToYESForKey:kVMAgentCELoopbackOnlyKey];
+}
+
+- (void)setCeLoopbackOnly:(BOOL)ceLoopbackOnly {
+  [[NSUserDefaults standardUserDefaults] setBool:ceLoopbackOnly forKey:kVMAgentCELoopbackOnlyKey];
+}
+
+- (BOOL)mcpLoopbackOnly {
+  return [self vm_boolDefaultingToYESForKey:kVMAgentMCPLoopbackOnlyKey];
+}
+
+- (void)setMcpLoopbackOnly:(BOOL)mcpLoopbackOnly {
+  [[NSUserDefaults standardUserDefaults] setBool:mcpLoopbackOnly forKey:kVMAgentMCPLoopbackOnlyKey];
+}
+
+- (BOOL)mcpBearerAuthEnabled {
+  return [self vm_boolDefaultingToYESForKey:kVMAgentMCPBearerAuthEnabledKey];
+}
+
+- (void)setMcpBearerAuthEnabled:(BOOL)mcpBearerAuthEnabled {
+  [[NSUserDefaults standardUserDefaults] setBool:mcpBearerAuthEnabled
+                                          forKey:kVMAgentMCPBearerAuthEnabledKey];
 }
 
 #pragma mark - 敏感字段（Keychain）

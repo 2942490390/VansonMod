@@ -1,21 +1,67 @@
 #import "VMMCPSettingsViewController.h"
 
+#import "../Agent/VMAgentConfigExporter.h"
 #import "../Agent/VMAgentSettings.h"
 #import "../Agent/VMMCPServer.h"
+#import "../Agent/VMToolRegistry.h"
+#import "../Agent/VMDesktopLog.h"
+#import "../Agent/CE/VMCEServer.h"
 
 @interface VMMCPSettingsViewController () <UITextFieldDelegate>
 
-@property (nonatomic, strong) UISwitch *enableSwitch;
-@property (nonatomic, strong) UITextField *portField;
+@property (nonatomic, strong) UISegmentedControl *tabControl;
+@property (nonatomic, strong) UIScrollView *contentScroll;
+@property (nonatomic, strong) UIStackView *ceTabStack;
+@property (nonatomic, strong) UIStackView *mcpTabStack;
+
+@property (nonatomic, strong) UILabel *ceStatusLabel;
+@property (nonatomic, strong) UILabel *ceEndpointLabel;
+@property (nonatomic, strong) UIButton *ceToggleButton;
+@property (nonatomic, strong) UIButton *ceAddressButton;
+@property (nonatomic, strong) UIButton *ceIproxyButton;
+@property (nonatomic, strong) UISwitch *ceLoopbackSwitch;
+@property (nonatomic, strong) UISwitch *ceWriteSwitch;
+@property (nonatomic, strong) UITextField *cePortField;
+@property (nonatomic, strong) UILabel *ceNoteLabel;
+
+@property (nonatomic, strong) UILabel *mcpStatusLabel;
+@property (nonatomic, strong) UILabel *mcpEndpointLabel;
+@property (nonatomic, strong) UIButton *mcpToggleButton;
+@property (nonatomic, strong) UISwitch *mcpLoopbackSwitch;
+@property (nonatomic, strong) UISwitch *mcpAuthSwitch;
+@property (nonatomic, strong) UISwitch *mcpWriteSwitch;
+@property (nonatomic, strong) UITextField *mcpPortField;
 @property (nonatomic, strong) UILabel *tokenLabel;
-@property (nonatomic, strong) UILabel *statusLabel;
-@property (nonatomic, strong) UIButton *regenerateButton;
 @property (nonatomic, strong) UIButton *revealButton;
 @property (nonatomic, strong) UIButton *clipboardButton;
+@property (nonatomic, strong) UIButton *regenerateButton;
 @property (nonatomic, assign) BOOL tokenRevealed;
+
+@property (nonatomic, assign) VMAgentConfigFormat configFormat;
+@property (nonatomic, strong) UIButton *configFormatButton;
+@property (nonatomic, strong) UIButton *configCopyButton;
+@property (nonatomic, strong) UIButton *endpointCopyButton;
+@property (nonatomic, strong) UILabel *configHintLabel;
+@property (nonatomic, strong) UILabel *endpointVisibilityLabel;
+@property (nonatomic, strong) UILabel *mcpNoteLabel;
+
+@property (nonatomic, strong) UITextView *logTextView;
+@property (nonatomic, strong) UIButton *copyLogButton;
+@property (nonatomic, strong) UIButton *clearLogButton;
+@property (nonatomic, strong, nullable) NSTimer *refreshTimer;
 
 - (NSString *)vm_displayToken;
 - (void)vm_setCopyButtonTitle:(NSString *)title;
+- (int)vm_currentCEPort;
+- (int)vm_currentMCPPort;
+- (void)vm_rebuildConfigFormatMenu;
+- (void)vm_refreshExportUI;
+- (void)vm_refreshStatus;
+- (void)vm_showAlertWithTitle:(NSString *)title message:(NSString *)message;
+- (void)vm_flashButton:(UIButton *)button
+                 title:(NSString *)title
+             revertTo:(NSString *)defaultTitle;
+- (void)vm_appendLogLine:(NSString *)line;
 
 @end
 
@@ -23,47 +69,239 @@
 
 - (void)viewDidLoad {
   [super viewDidLoad];
-  self.title = @"Agent / MCP";
+  self.title = @"桌面通道";
   self.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
+  self.configFormat = VMAgentConfigFormatCursor;
   [self vm_setupUI];
+  [self vm_installLogObserver];
+  [self vm_reloadLogText];
   [self vm_refresh];
+  [self vm_startRefreshTimer];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
   [super viewWillAppear:animated];
+  [self vm_reloadLogText];
   [self vm_refresh];
 }
 
-#pragma mark - UI
+- (void)dealloc {
+  [_refreshTimer invalidate];
+  _refreshTimer = nil;
+}
+
+#pragma mark - UI 搭建
 
 - (void)vm_setupUI {
   [self vm_buildControls];
-  UIScrollView *scroll = [[UIScrollView alloc] init];
-  scroll.translatesAutoresizingMaskIntoConstraints = NO;
-  scroll.alwaysBounceVertical = YES;
-  [self.view addSubview:scroll];
 
-  UIStackView *stack = [self vm_contentStack];
-  [scroll addSubview:stack];
-  [self vm_activateScroll:scroll stack:stack];
+  self.tabControl = [[UISegmentedControl alloc] initWithItems:@[ @"CE 调试服务", @"MCP 协作服务" ]];
+  self.tabControl.selectedSegmentIndex = 0;
+  self.tabControl.translatesAutoresizingMaskIntoConstraints = NO;
+  [self.tabControl addTarget:self
+                      action:@selector(vm_tabChanged:)
+            forControlEvents:UIControlEventValueChanged];
+  [self.view addSubview:self.tabControl];
+
+  self.contentScroll = [[UIScrollView alloc] init];
+  self.contentScroll.translatesAutoresizingMaskIntoConstraints = NO;
+  self.contentScroll.alwaysBounceVertical = YES;
+  self.contentScroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+  [self.view addSubview:self.contentScroll];
+
+  self.ceTabStack = [self vm_buildCETabStack];
+  self.mcpTabStack = [self vm_buildMCPTabStack];
+  self.mcpTabStack.hidden = YES;
+
+  UIStackView *container = [[UIStackView alloc] initWithArrangedSubviews:@[ self.ceTabStack, self.mcpTabStack ]];
+  container.axis = UILayoutConstraintAxisVertical;
+  container.spacing = 16;
+  container.translatesAutoresizingMaskIntoConstraints = NO;
+  [self.contentScroll addSubview:container];
+
+  UILabel *logTitle = [[UILabel alloc] init];
+  logTitle.text = @"实时通信日志";
+  logTitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+  logTitle.textColor = [UIColor secondaryLabelColor];
+  [logTitle setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+
+  self.copyLogButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.copyLogButton setTitle:@"复制日志" forState:UIControlStateNormal];
+  [self.copyLogButton addTarget:self
+                         action:@selector(vm_copyLog)
+               forControlEvents:UIControlEventTouchUpInside];
+
+  self.clearLogButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.clearLogButton setTitle:@"清空" forState:UIControlStateNormal];
+  [self.clearLogButton addTarget:self
+                          action:@selector(vm_clearLog)
+                forControlEvents:UIControlEventTouchUpInside];
+
+  UIStackView *logHeader = [[UIStackView alloc] initWithArrangedSubviews:@[
+    logTitle, self.copyLogButton, self.clearLogButton
+  ]];
+  logHeader.axis = UILayoutConstraintAxisHorizontal;
+  logHeader.alignment = UIStackViewAlignmentCenter;
+  logHeader.spacing = 12;
+  logHeader.translatesAutoresizingMaskIntoConstraints = NO;
+  [self.view addSubview:logHeader];
+
+  self.logTextView = [[UITextView alloc] init];
+  self.logTextView.editable = NO;
+  self.logTextView.selectable = YES;
+  self.logTextView.alwaysBounceVertical = YES;
+  self.logTextView.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
+  self.logTextView.backgroundColor = [UIColor secondarySystemBackgroundColor];
+  self.logTextView.layer.cornerRadius = 8;
+  self.logTextView.textContainerInset = UIEdgeInsetsMake(8, 8, 8, 8);
+  self.logTextView.translatesAutoresizingMaskIntoConstraints = NO;
+  [self.view addSubview:self.logTextView];
+
+  UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+  [NSLayoutConstraint activateConstraints:@[
+    [self.tabControl.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],
+    [self.tabControl.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+    [self.tabControl.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+
+    [self.contentScroll.topAnchor constraintEqualToAnchor:self.tabControl.bottomAnchor constant:10],
+    [self.contentScroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
+    [self.contentScroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
+
+    [logHeader.topAnchor constraintEqualToAnchor:self.contentScroll.bottomAnchor constant:8],
+    [logHeader.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+    [logHeader.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+
+    [self.logTextView.topAnchor constraintEqualToAnchor:logHeader.bottomAnchor constant:6],
+    [self.logTextView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+    [self.logTextView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+    [self.logTextView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
+    [self.logTextView.heightAnchor constraintEqualToConstant:150],
+
+    [container.topAnchor constraintEqualToAnchor:self.contentScroll.contentLayoutGuide.topAnchor constant:16],
+    [container.leadingAnchor constraintEqualToAnchor:self.contentScroll.frameLayoutGuide.leadingAnchor constant:16],
+    [container.trailingAnchor constraintEqualToAnchor:self.contentScroll.frameLayoutGuide.trailingAnchor constant:-16],
+    [container.bottomAnchor constraintEqualToAnchor:self.contentScroll.contentLayoutGuide.bottomAnchor constant:-16],
+  ]];
 }
 
 - (void)vm_buildControls {
-  self.enableSwitch = [[UISwitch alloc] init];
-  [self.enableSwitch addTarget:self action:@selector(vm_toggleChanged:) forControlEvents:UIControlEventValueChanged];
+  self.ceStatusLabel = [[UILabel alloc] init];
+  self.ceStatusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+  self.ceStatusLabel.textColor = [UIColor secondaryLabelColor];
+  self.ceStatusLabel.numberOfLines = 0;
 
-  self.portField = [[UITextField alloc] init];
-  self.portField.borderStyle = UITextBorderStyleRoundedRect;
-  self.portField.keyboardType = UIKeyboardTypeNumberPad;
-  self.portField.textAlignment = NSTextAlignmentRight;
-  self.portField.delegate = self;
-  [self.portField addTarget:self action:@selector(vm_portChanged:) forControlEvents:UIControlEventEditingDidEnd];
-  [self.portField.widthAnchor constraintEqualToConstant:92].active = YES;
+  self.ceEndpointLabel = [[UILabel alloc] init];
+  self.ceEndpointLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
+  self.ceEndpointLabel.textColor = [UIColor secondaryLabelColor];
+  self.ceEndpointLabel.numberOfLines = 0;
+
+  self.ceToggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.ceToggleButton setTitle:@"启动 CE 调试服务" forState:UIControlStateNormal];
+  [self.ceToggleButton addTarget:self
+                          action:@selector(vm_toggleCE)
+                forControlEvents:UIControlEventTouchUpInside];
+
+  self.ceAddressButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.ceAddressButton setTitle:@"复制 CE 地址" forState:UIControlStateNormal];
+  [self.ceAddressButton addTarget:self
+                           action:@selector(vm_copyCEAddress)
+                 forControlEvents:UIControlEventTouchUpInside];
+
+  self.ceIproxyButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.ceIproxyButton setTitle:@"复制 iproxy 命令" forState:UIControlStateNormal];
+  [self.ceIproxyButton addTarget:self
+                          action:@selector(vm_copyCEIproxy)
+                forControlEvents:UIControlEventTouchUpInside];
+
+  self.ceLoopbackSwitch = [[UISwitch alloc] init];
+  self.ceLoopbackSwitch.on = YES;
+  [self.ceLoopbackSwitch addTarget:self
+                             action:@selector(vm_ceLoopbackChanged:)
+                   forControlEvents:UIControlEventValueChanged];
+
+  self.ceWriteSwitch = [[UISwitch alloc] init];
+  self.ceWriteSwitch.on = NO;
+  [self.ceWriteSwitch addTarget:self
+                         action:@selector(vm_ceWriteChanged:)
+               forControlEvents:UIControlEventValueChanged];
+
+  self.cePortField = [[UITextField alloc] init];
+  self.cePortField.borderStyle = UITextBorderStyleRoundedRect;
+  self.cePortField.keyboardType = UIKeyboardTypeNumberPad;
+  self.cePortField.textAlignment = NSTextAlignmentRight;
+  self.cePortField.delegate = self;
+  [self.cePortField addTarget:self
+                       action:@selector(vm_cePortChanged:)
+             forControlEvents:UIControlEventEditingDidEnd];
+  [self.cePortField.widthAnchor constraintEqualToConstant:92].active = YES;
+
+  self.ceNoteLabel = [[UILabel alloc] init];
+  self.ceNoteLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+  self.ceNoteLabel.textColor = [UIColor tertiaryLabelColor];
+  self.ceNoteLabel.numberOfLines = 0;
+
+  self.mcpStatusLabel = [[UILabel alloc] init];
+  self.mcpStatusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+  self.mcpStatusLabel.textColor = [UIColor secondaryLabelColor];
+  self.mcpStatusLabel.numberOfLines = 0;
+
+  self.mcpEndpointLabel = [[UILabel alloc] init];
+  self.mcpEndpointLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
+  self.mcpEndpointLabel.textColor = [UIColor secondaryLabelColor];
+  self.mcpEndpointLabel.numberOfLines = 0;
+
+  self.mcpToggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.mcpToggleButton setTitle:@"启动 MCP 协作服务" forState:UIControlStateNormal];
+  [self.mcpToggleButton addTarget:self
+                           action:@selector(vm_toggleMCP)
+                 forControlEvents:UIControlEventTouchUpInside];
+
+  self.mcpLoopbackSwitch = [[UISwitch alloc] init];
+  self.mcpLoopbackSwitch.on = YES;
+  [self.mcpLoopbackSwitch addTarget:self
+                              action:@selector(vm_mcpLoopbackChanged:)
+                    forControlEvents:UIControlEventValueChanged];
+
+  self.mcpAuthSwitch = [[UISwitch alloc] init];
+  self.mcpAuthSwitch.on = YES;
+  [self.mcpAuthSwitch addTarget:self
+                         action:@selector(vm_mcpAuthChanged:)
+               forControlEvents:UIControlEventValueChanged];
+
+  self.mcpWriteSwitch = [[UISwitch alloc] init];
+  self.mcpWriteSwitch.on = NO;
+  [self.mcpWriteSwitch addTarget:self
+                          action:@selector(vm_mcpWriteChanged:)
+                forControlEvents:UIControlEventValueChanged];
+
+  self.mcpPortField = [[UITextField alloc] init];
+  self.mcpPortField.borderStyle = UITextBorderStyleRoundedRect;
+  self.mcpPortField.keyboardType = UIKeyboardTypeNumberPad;
+  self.mcpPortField.textAlignment = NSTextAlignmentRight;
+  self.mcpPortField.delegate = self;
+  [self.mcpPortField addTarget:self
+                        action:@selector(vm_mcpPortChanged:)
+              forControlEvents:UIControlEventEditingDidEnd];
+  [self.mcpPortField.widthAnchor constraintEqualToConstant:92].active = YES;
 
   self.tokenLabel = [[UILabel alloc] init];
   self.tokenLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
   self.tokenLabel.textColor = [UIColor secondaryLabelColor];
   self.tokenLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+
+  self.revealButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.revealButton setTitle:@"显示" forState:UIControlStateNormal];
+  [self.revealButton addTarget:self
+                        action:@selector(vm_toggleReveal)
+              forControlEvents:UIControlEventTouchUpInside];
+  [self.revealButton setContentHuggingPriority:UILayoutPriorityRequired
+                                       forAxis:UILayoutConstraintAxisHorizontal];
+
+  self.clipboardButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.clipboardButton setTitle:@"复制 Token" forState:UIControlStateNormal];
+  [self.clipboardButton addTarget:self
+                           action:@selector(vm_copyToken)
+                 forControlEvents:UIControlEventTouchUpInside];
 
   self.regenerateButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [self.regenerateButton setTitle:@"重新生成" forState:UIControlStateNormal];
@@ -71,76 +309,126 @@
                             action:@selector(vm_regenerateToken)
                   forControlEvents:UIControlEventTouchUpInside];
 
-  self.revealButton = [UIButton buttonWithType:UIButtonTypeSystem];
-  [self.revealButton setTitle:@"显示" forState:UIControlStateNormal];
-  [self.revealButton addTarget:self action:@selector(vm_toggleReveal) forControlEvents:UIControlEventTouchUpInside];
-  [self.revealButton setContentHuggingPriority:UILayoutPriorityRequired
-                                      forAxis:UILayoutConstraintAxisHorizontal];
+  self.configFormatButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  self.configFormatButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
+  [self.configFormatButton setTitle:@"Cursor" forState:UIControlStateNormal];
+  self.configFormatButton.showsMenuAsPrimaryAction = YES;
+  [self vm_rebuildConfigFormatMenu];
 
-  self.clipboardButton = [UIButton buttonWithType:UIButtonTypeSystem];
-  [self.clipboardButton setTitle:@"复制 Token" forState:UIControlStateNormal];
-  [self.clipboardButton addTarget:self action:@selector(vm_copyToken) forControlEvents:UIControlEventTouchUpInside];
+  self.configCopyButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.configCopyButton setTitle:@"复制 MCP 配置 JSON" forState:UIControlStateNormal];
+  [self.configCopyButton addTarget:self
+                            action:@selector(vm_copyMCPConfig)
+                  forControlEvents:UIControlEventTouchUpInside];
 
-  self.statusLabel = [[UILabel alloc] init];
-  self.statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-  self.statusLabel.textColor = [UIColor secondaryLabelColor];
-  self.statusLabel.numberOfLines = 0;
+  self.endpointCopyButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.endpointCopyButton setTitle:@"复制端点 URL" forState:UIControlStateNormal];
+  [self.endpointCopyButton addTarget:self
+                              action:@selector(vm_copyEndpointURL)
+                    forControlEvents:UIControlEventTouchUpInside];
+
+  self.configHintLabel = [[UILabel alloc] init];
+  self.configHintLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+  self.configHintLabel.textColor = [UIColor secondaryLabelColor];
+  self.configHintLabel.numberOfLines = 0;
+
+  self.endpointVisibilityLabel = [[UILabel alloc] init];
+  self.endpointVisibilityLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+  self.endpointVisibilityLabel.textColor = [UIColor tertiaryLabelColor];
+  self.endpointVisibilityLabel.numberOfLines = 0;
+
+  self.mcpNoteLabel = [[UILabel alloc] init];
+  self.mcpNoteLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+  self.mcpNoteLabel.textColor = [UIColor tertiaryLabelColor];
+  self.mcpNoteLabel.numberOfLines = 0;
 }
 
-- (UIStackView *)vm_contentStack {
-  UIStackView *tokenLine = [[UIStackView alloc] initWithArrangedSubviews:@[ self.tokenLabel, self.revealButton ]];
+- (UIStackView *)vm_buildCETabStack {
+  UIStackView *copyRow = [[UIStackView alloc] initWithArrangedSubviews:@[
+    self.ceAddressButton, self.ceIproxyButton
+  ]];
+  copyRow.axis = UILayoutConstraintAxisHorizontal;
+  copyRow.distribution = UIStackViewDistributionFillEqually;
+  copyRow.spacing = 8;
+
+  UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[
+    self.ceToggleButton, copyRow
+  ]];
+  actions.axis = UILayoutConstraintAxisVertical;
+  actions.spacing = 8;
+
+  UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
+    [self vm_titledStack:@"状态" content:self.ceStatusLabel],
+    [self vm_titledStack:@"端点" content:self.ceEndpointLabel],
+    actions,
+    [self vm_rowWithTitle:@"仅限 USB 本机监听 (127.0.0.1)" control:self.ceLoopbackSwitch],
+    [self vm_rowWithTitle:@"允许远程写入" control:self.ceWriteSwitch],
+    [self vm_rowWithTitle:@"监听端口" control:self.cePortField],
+    self.ceNoteLabel,
+  ]];
+  stack.axis = UILayoutConstraintAxisVertical;
+  stack.spacing = 16;
+  return stack;
+}
+
+- (UIStackView *)vm_buildMCPTabStack {
+  UIStackView *tokenLine = [[UIStackView alloc] initWithArrangedSubviews:@[
+    self.tokenLabel, self.revealButton
+  ]];
   tokenLine.axis = UILayoutConstraintAxisHorizontal;
   tokenLine.spacing = 8;
   tokenLine.alignment = UIStackViewAlignmentCenter;
 
-  UIStackView *tokenActions = [[UIStackView alloc] initWithArrangedSubviews:@[ self.clipboardButton, self.regenerateButton ]];
+  UIStackView *tokenActions = [[UIStackView alloc] initWithArrangedSubviews:@[
+    self.clipboardButton, self.regenerateButton
+  ]];
   tokenActions.axis = UILayoutConstraintAxisHorizontal;
   tokenActions.distribution = UIStackViewDistributionFillEqually;
   tokenActions.spacing = 8;
 
-  UIStackView *tokenStack = [[UIStackView alloc] initWithArrangedSubviews:@[ tokenLine, tokenActions ]];
+  UIStackView *tokenStack = [[UIStackView alloc] initWithArrangedSubviews:@[
+    tokenLine, tokenActions
+  ]];
   tokenStack.axis = UILayoutConstraintAxisVertical;
   tokenStack.spacing = 6;
 
-  UILabel *note = [[UILabel alloc] init];
-  note.text = @"服务仅绑定 127.0.0.1；Token 存于 Keychain，重新生成后旧 Token 立即失效。"
-              @"点「显示」查看完整 Token，点「复制 Token」后粘贴到 CodeBuddy 的 mcp.json。"
-              @"修改端口时若服务在运行会自动重启。";
-  note.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-  note.textColor = [UIColor tertiaryLabelColor];
-  note.numberOfLines = 0;
+  UIStackView *exportButtonRow = [[UIStackView alloc] initWithArrangedSubviews:@[
+    self.configCopyButton, self.endpointCopyButton
+  ]];
+  exportButtonRow.axis = UILayoutConstraintAxisHorizontal;
+  exportButtonRow.distribution = UIStackViewDistributionFillEqually;
+  exportButtonRow.spacing = 8;
+
+  UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[
+    self.mcpToggleButton, exportButtonRow
+  ]];
+  actions.axis = UILayoutConstraintAxisVertical;
+  actions.spacing = 8;
 
   UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
-    [self vm_rowWithTitle:@"启用 MCP Server" control:self.enableSwitch],
-    [self vm_rowWithTitle:@"端口" control:self.portField],
+    [self vm_titledStack:@"状态" content:self.mcpStatusLabel],
+    [self vm_titledStack:@"端点" content:self.mcpEndpointLabel],
+    actions,
+    [self vm_rowWithTitle:@"仅限 USB 本机监听 (127.0.0.1)" control:self.mcpLoopbackSwitch],
+    [self vm_rowWithTitle:@"MCP Bearer Token 鉴权" control:self.mcpAuthSwitch],
+    [self vm_rowWithTitle:@"允许 MCP 写入与断点" control:self.mcpWriteSwitch],
     [self vm_titledStack:@"Bearer Token" content:tokenStack],
-    [self vm_titledStack:@"状态" content:self.statusLabel],
-    note,
+    [self vm_rowWithTitle:@"监听端口" control:self.mcpPortField],
+    [self vm_rowWithTitle:@"Agent 格式" control:self.configFormatButton],
+    self.configHintLabel,
+    self.endpointVisibilityLabel,
+    self.mcpNoteLabel,
   ]];
   stack.axis = UILayoutConstraintAxisVertical;
   stack.spacing = 16;
-  stack.translatesAutoresizingMaskIntoConstraints = NO;
   return stack;
-}
-
-- (void)vm_activateScroll:(UIScrollView *)scroll stack:(UIStackView *)stack {
-  UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-  [NSLayoutConstraint activateConstraints:@[
-    [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
-    [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
-    [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-    [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
-    [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:20],
-    [stack.leadingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.leadingAnchor constant:20],
-    [stack.trailingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.trailingAnchor constant:-20],
-    [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-20],
-  ]];
 }
 
 - (UIView *)vm_rowWithTitle:(NSString *)title control:(UIView *)control {
   UILabel *label = [[UILabel alloc] init];
   label.text = title;
   label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+  label.numberOfLines = 0;
   UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[ label, control ]];
   row.axis = UILayoutConstraintAxisHorizontal;
   row.alignment = UIStackViewAlignmentCenter;
@@ -158,26 +446,135 @@
   return stack;
 }
 
+#pragma mark - 定时刷新 / 日志观察
+
+- (void)vm_startRefreshTimer {
+  if (self.refreshTimer) return;
+  __weak VMMCPSettingsViewController *weakSelf = self;
+  NSTimer *timer = [NSTimer timerWithTimeInterval:1.0
+                                          repeats:YES
+                                            block:^(NSTimer *t) {
+                                              (void)t;
+                                              [weakSelf vm_refreshStatus];
+                                            }];
+  [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+  self.refreshTimer = timer;
+}
+
+- (void)vm_installLogObserver {
+  __weak VMMCPSettingsViewController *weakSelf = self;
+  [VMDesktopLog shared].observer = ^(NSString *line) {
+    [weakSelf vm_appendLogLine:line];
+  };
+}
+
+- (void)vm_reloadLogText {
+  self.logTextView.text = [[VMDesktopLog shared] snapshotText] ?: @"";
+  NSRange tail = NSMakeRange(self.logTextView.text.length, 0);
+  [self.logTextView scrollRangeToVisible:tail];
+}
+
+- (void)vm_appendLogLine:(NSString *)line {
+  NSString *existing = self.logTextView.text ?: @"";
+  NSString *updated = [existing stringByAppendingFormat:@"%@\n", line ?: @""];
+  self.logTextView.text = updated;
+  NSRange tail = NSMakeRange(updated.length, 0);
+  [self.logTextView scrollRangeToVisible:tail];
+}
+
+- (void)vm_copyLog {
+  NSString *text = [[VMDesktopLog shared] snapshotText] ?: @"";
+  if (text.length == 0) {
+    [self vm_flashButton:self.copyLogButton title:@"暂无日志" revertTo:@"复制日志"];
+    return;
+  }
+  [UIPasteboard generalPasteboard].string = text;
+  [self vm_flashButton:self.copyLogButton title:@"已复制 ✓" revertTo:@"复制日志"];
+}
+
+- (void)vm_clearLog {
+  [[VMDesktopLog shared] clear];
+  self.logTextView.text = @"";
+}
+
+- (void)vm_tabChanged:(UISegmentedControl *)sender {
+  BOOL showCE = (sender.selectedSegmentIndex == 0);
+  self.ceTabStack.hidden = !showCE;
+  self.mcpTabStack.hidden = showCE;
+  [self.contentScroll setContentOffset:CGPointZero animated:NO];
+  [self vm_refresh];
+}
+
 #pragma mark - 状态刷新
 
 - (void)vm_refresh {
   VMAgentSettings *settings = [VMAgentSettings sharedSettings];
-  self.enableSwitch.on = settings.mcpEnabled;
-  if (![self.portField isFirstResponder]) {
-    self.portField.text = [NSString stringWithFormat:@"%d", settings.mcpPort];
+
+  if (![self.cePortField isFirstResponder]) {
+    self.cePortField.text = [NSString stringWithFormat:@"%d", settings.cePort];
   }
+  self.ceLoopbackSwitch.on = settings.ceLoopbackOnly;
+  self.ceWriteSwitch.on = settings.ceAllowRemoteWrite;
+
+  if (![self.mcpPortField isFirstResponder]) {
+    self.mcpPortField.text = [NSString stringWithFormat:@"%d", settings.mcpPort];
+  }
+  self.mcpLoopbackSwitch.on = settings.mcpLoopbackOnly;
+  self.mcpAuthSwitch.on = settings.mcpBearerAuthEnabled;
+  self.mcpWriteSwitch.on = settings.mcpAllowWrite;
   self.tokenLabel.text = [self vm_displayToken];
   [self.revealButton setTitle:(self.tokenRevealed ? @"隐藏" : @"显示") forState:UIControlStateNormal];
+  [self vm_refreshStatus];
+  [self vm_refreshExportUI];
+}
 
-  VMMCPServer *server = [VMMCPServer shared];
-  if (server.isRunning) {
-    self.statusLabel.text = [NSString stringWithFormat:@"运行中 · http://127.0.0.1:%d/mcp", server.port];
-    self.statusLabel.textColor = [UIColor systemGreenColor];
+/// 轻量状态刷新（主队列定时器调用）：仅更新真实监听状态、计数、端点与按钮标题，不读 Keychain。
+- (void)vm_refreshStatus {
+  VMCEServer *ceServer = [VMCEServer shared];
+  int cePort = [self vm_currentCEPort];
+  if (ceServer.isRunning) {
+    self.ceStatusLabel.text = [NSString stringWithFormat:@"ONLINE · ceserver v6 · ARM64 · 命令 %llu",
+                                                         (unsigned long long)ceServer.requestCount];
+    self.ceStatusLabel.textColor = [UIColor systemGreenColor];
+    [self.ceToggleButton setTitle:@"停止 CE 调试服务" forState:UIControlStateNormal];
   } else {
-    NSString *reason = server.lastError.length > 0 ? [NSString stringWithFormat:@" · %@", server.lastError] : @"";
-    self.statusLabel.text = [NSString stringWithFormat:@"已停止%@", reason];
-    self.statusLabel.textColor = [UIColor secondaryLabelColor];
+    NSMutableString *status = [NSMutableString stringWithString:@"OFFLINE · ceserver v6 · ARM64 · 命令 0"];
+    if (ceServer.lastError.length > 0) {
+      [status appendFormat:@"\n原因：%@", ceServer.lastError];
+    }
+    self.ceStatusLabel.text = status;
+    self.ceStatusLabel.textColor = [UIColor secondaryLabelColor];
+    [self.ceToggleButton setTitle:@"启动 CE 调试服务" forState:UIControlStateNormal];
   }
+  self.ceEndpointLabel.text = [NSString stringWithFormat:@"USB ▸ 127.0.0.1:%d\nLAN ▸ 未开启（仅限 USB）", cePort];
+  self.ceNoteLabel.text = [NSString stringWithFormat:
+      @"仅限 USB 本机监听 (127.0.0.1)。PC 端先执行 iproxy %d %d（Android 环境：adb forward tcp:%d tcp:%d），"
+      @"CE 选 Network 连接 127.0.0.1:%d。写入默认关闭；断点/调试寄存器类命令在非越狱环境会明确返回不支持。",
+      cePort, cePort, cePort, cePort, cePort];
+
+  VMMCPServer *mcpServer = [VMMCPServer shared];
+  int mcpPort = [self vm_currentMCPPort];
+  NSUInteger toolCount = [[VMToolRegistry shared] listMCPTools].count;
+  NSString *baseStatus = [NSString stringWithFormat:@"PRO · MCP 2024-11-05 · TOOLS %lu · REQ %llu",
+                                                     (unsigned long)toolCount,
+                                                     (unsigned long long)mcpServer.requestCount];
+  if (mcpServer.isRunning) {
+    self.mcpStatusLabel.text = [NSString stringWithFormat:@"ONLINE · %@", baseStatus];
+    self.mcpStatusLabel.textColor = [UIColor systemGreenColor];
+    [self.mcpToggleButton setTitle:@"停止 MCP 协作服务" forState:UIControlStateNormal];
+  } else {
+    NSMutableString *status = [NSMutableString stringWithFormat:@"OFFLINE · %@", baseStatus];
+    if (mcpServer.lastError.length > 0) {
+      [status appendFormat:@"\n原因：%@", mcpServer.lastError];
+    }
+    self.mcpStatusLabel.text = status;
+    self.mcpStatusLabel.textColor = [UIColor secondaryLabelColor];
+    [self.mcpToggleButton setTitle:@"启动 MCP 协作服务" forState:UIControlStateNormal];
+  }
+  self.mcpEndpointLabel.text = [NSString stringWithFormat:@"USB ▸ http://127.0.0.1:%d/mcp\nLAN ▸ 未开启", mcpPort];
+  self.mcpNoteLabel.text = @"服务仅绑定 127.0.0.1；Token 存于 Keychain，重新生成后旧 Token 立即失效；"
+                           @"修改端口时若服务在运行会自动重启；写入与断点类工具需开启上方开关后才可见可用。";
+  self.endpointVisibilityLabel.text = [VMAgentConfigExporter loopbackVisibilityHintForPort:mcpPort];
 }
 
 - (NSString *)vm_displayToken {
@@ -194,7 +591,7 @@
                                     [token substringFromIndex:token.length - 4]];
 }
 
-#pragma mark - 动作
+#pragma mark - 通用动作
 
 - (void)vm_toggleReveal {
   self.tokenRevealed = !self.tokenRevealed;
@@ -214,34 +611,10 @@
 - (void)vm_setCopyButtonTitle:(NSString *)title {
   [self.clipboardButton setTitle:title forState:UIControlStateNormal];
   __weak VMMCPSettingsViewController *weakSelf = self;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-    [weakSelf.clipboardButton setTitle:@"复制 Token" forState:UIControlStateNormal];
-  });
-}
-
-- (void)vm_toggleChanged:(UISwitch *)sender {
-  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
-  settings.mcpEnabled = sender.isOn;
-  if (sender.isOn) {
-    [self vm_startServer];
-  } else {
-    [[VMMCPServer shared] stop];
-  }
-  [self vm_refresh];
-}
-
-- (void)vm_portChanged:(UITextField *)field {
-  int port = field.text.intValue;
-  if (port <= 0 || port > 65535) {
-    [self vm_refresh];
-    return;
-  }
-  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
-  BOOL wasRunning = [VMMCPServer shared].isRunning;
-  if (wasRunning) [[VMMCPServer shared] stop];
-  settings.mcpPort = port;
-  if (wasRunning && settings.mcpEnabled) [self vm_startServer];
-  [self vm_refresh];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   [weakSelf.clipboardButton setTitle:@"复制 Token" forState:UIControlStateNormal];
+                 });
 }
 
 - (void)vm_regenerateToken {
@@ -249,9 +622,232 @@
   [self vm_refresh];
 }
 
-- (void)vm_startServer {
+- (void)vm_showAlertWithTitle:(NSString *)title message:(NSString *)message {
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                 message:message
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+  [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+  [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)vm_flashButton:(UIButton *)button
+                 title:(NSString *)title
+             revertTo:(NSString *)defaultTitle {
+  [button setTitle:title forState:UIControlStateNormal];
+  __weak UIButton *weakButton = button;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   [weakButton setTitle:defaultTitle forState:UIControlStateNormal];
+                 });
+}
+
+#pragma mark - CE 调试服务
+
+- (int)vm_currentCEPort {
+  VMCEServer *server = [VMCEServer shared];
+  if (server.isRunning) return server.port;
+  return [VMAgentSettings sharedSettings].cePort;
+}
+
+- (void)vm_toggleCE {
+  VMCEServer *server = [VMCEServer shared];
   VMAgentSettings *settings = [VMAgentSettings sharedSettings];
-  [[VMMCPServer shared] startWithPort:settings.mcpPort token:@""];
+  if (server.isRunning) {
+    settings.ceEnabled = NO;
+    [server stop];
+  } else {
+    settings.ceEnabled = YES;
+    [server startWithPort:settings.cePort];
+  }
+  [self vm_refresh];
+}
+
+- (void)vm_cePortChanged:(UITextField *)field {
+  int port = field.text.intValue;
+  if (port <= 0 || port > 65535) {
+    [self vm_refresh];
+    return;
+  }
+  VMCEServer *server = [VMCEServer shared];
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
+  BOOL wasRunning = server.isRunning;
+  if (wasRunning) [server stop];
+  settings.cePort = port;
+  if (wasRunning) {
+    settings.ceEnabled = YES;
+    [server startWithPort:port];
+  }
+  [self vm_refresh];
+}
+
+- (void)vm_ceLoopbackChanged:(UISwitch *)sender {
+  if (!sender.isOn) {
+    [VMAgentSettings sharedSettings].ceLoopbackOnly = YES;
+    sender.on = YES;
+    [self vm_showAlertWithTitle:@"仅支持 USB 本机监听"
+                        message:@"LAN 模式默认关闭；当前版本固定监听 127.0.0.1，不能关闭「仅限 USB 本机监听 (127.0.0.1)」。"];
+  }
+  [self vm_refresh];
+}
+
+- (void)vm_ceWriteChanged:(UISwitch *)sender {
+  [VMAgentSettings sharedSettings].ceAllowRemoteWrite = sender.isOn;
+}
+
+- (void)vm_copyCEAddress {
+  int port = [self vm_currentCEPort];
+  NSString *address = [NSString stringWithFormat:@"127.0.0.1:%d", port];
+  [UIPasteboard generalPasteboard].string = address;
+  [self vm_flashButton:self.ceAddressButton
+                  title:@"已复制 ✓"
+              revertTo:@"复制 CE 地址"];
+}
+
+- (void)vm_copyCEIproxy {
+  int port = [self vm_currentCEPort];
+  NSString *command = [NSString stringWithFormat:@"iproxy %d %d", port, port];
+  [UIPasteboard generalPasteboard].string = command;
+  [self vm_flashButton:self.ceIproxyButton
+                  title:@"已复制 ✓"
+              revertTo:@"复制 iproxy 命令"];
+}
+
+#pragma mark - MCP 协作服务
+
+- (int)vm_currentMCPPort {
+  VMMCPServer *server = [VMMCPServer shared];
+  if (server.isRunning) return server.port;
+  return [VMAgentSettings sharedSettings].mcpPort;
+}
+
+- (void)vm_toggleMCP {
+  VMMCPServer *server = [VMMCPServer shared];
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
+  if (server.isRunning) {
+    settings.mcpEnabled = NO;
+    [server stop];
+  } else {
+    settings.mcpEnabled = YES;
+    [server startWithPort:settings.mcpPort token:@""];
+  }
+  [self vm_refresh];
+}
+
+- (void)vm_mcpPortChanged:(UITextField *)field {
+  int port = field.text.intValue;
+  if (port <= 0 || port > 65535) {
+    [self vm_refresh];
+    return;
+  }
+  VMMCPServer *server = [VMMCPServer shared];
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
+  BOOL wasRunning = server.isRunning;
+  if (wasRunning) [server stop];
+  settings.mcpPort = port;
+  if (wasRunning) {
+    settings.mcpEnabled = YES;
+    [server startWithPort:port token:@""];
+  }
+  [self vm_refresh];
+}
+
+- (void)vm_mcpLoopbackChanged:(UISwitch *)sender {
+  if (!sender.isOn) {
+    [VMAgentSettings sharedSettings].mcpLoopbackOnly = YES;
+    sender.on = YES;
+    [self vm_showAlertWithTitle:@"仅支持 USB 本机监听"
+                        message:@"LAN 模式默认关闭；当前版本固定监听 127.0.0.1，不能关闭「仅限 USB 本机监听 (127.0.0.1)」。"];
+  }
+  [self vm_refresh];
+}
+
+- (void)vm_mcpAuthChanged:(UISwitch *)sender {
+  if (!sender.isOn) {
+    [VMAgentSettings sharedSettings].mcpBearerAuthEnabled = YES;
+    sender.on = YES;
+    [self vm_showAlertWithTitle:@"Bearer Token 鉴权为强制项"
+                        message:@"MCP Bearer Token 鉴权必须保持开启，不能关闭。"];
+  }
+  [self vm_refresh];
+}
+
+- (void)vm_mcpWriteChanged:(UISwitch *)sender {
+  [VMAgentSettings sharedSettings].mcpAllowWrite = sender.isOn;
+  [self vm_refresh];
+}
+
+#pragma mark - Agent 配置导出
+
+- (void)vm_rebuildConfigFormatMenu {
+  NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+  __weak VMMCPSettingsViewController *weakSelf = self;
+  for (NSNumber *number in [VMAgentConfigExporter allFormats]) {
+    VMAgentConfigFormat format = (VMAgentConfigFormat)number.integerValue;
+    UIAction *action = [UIAction actionWithTitle:[VMAgentConfigExporter displayNameForFormat:format]
+                                           image:nil
+                                      identifier:nil
+                                         handler:^(__kindof UIAction *selectedAction) {
+                                           (void)selectedAction;
+                                           weakSelf.configFormat = format;
+                                           [weakSelf vm_rebuildConfigFormatMenu];
+                                           [weakSelf vm_refresh];
+                                         }];
+    if (format == self.configFormat) {
+      action.state = UIMenuElementStateOn;
+    }
+    [actions addObject:action];
+  }
+  self.configFormatButton.menu = [UIMenu menuWithTitle:@"" children:actions];
+  [self.configFormatButton setTitle:[VMAgentConfigExporter displayNameForFormat:self.configFormat]
+                           forState:UIControlStateNormal];
+}
+
+- (void)vm_refreshExportUI {
+  [self vm_rebuildConfigFormatMenu];
+  int port = [self vm_currentMCPPort];
+  NSString *pathHint = [VMAgentConfigExporter configPathHintForFormat:self.configFormat] ?: @"";
+  NSString *extraNote = [VMAgentConfigExporter extraNoteForFormat:self.configFormat] ?: @"";
+  NSMutableString *hint = [NSMutableString stringWithFormat:@"配置路径：%@", pathHint];
+  if (extraNote.length > 0) {
+    [hint appendFormat:@"\n%@", extraNote];
+  }
+  self.configHintLabel.text = hint;
+  self.endpointVisibilityLabel.text = [VMAgentConfigExporter loopbackVisibilityHintForPort:port];
+}
+
+- (void)vm_copyMCPConfig {
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
+  int port = [self vm_currentMCPPort];
+  NSError *error = nil;
+  NSString *config = [VMAgentConfigExporter configStringForFormat:self.configFormat
+                                                             port:port
+                                                            token:settings.mcpBearerToken
+                                                            error:&error];
+  if (config.length == 0) {
+    [self vm_flashButton:self.configCopyButton
+                    title:@"导出失败"
+                revertTo:@"复制 MCP 配置 JSON"];
+    return;
+  }
+  [UIPasteboard generalPasteboard].string = config;
+  [self vm_flashButton:self.configCopyButton
+                  title:@"已复制 ✓"
+              revertTo:@"复制 MCP 配置 JSON"];
+}
+
+- (void)vm_copyEndpointURL {
+  int port = [self vm_currentMCPPort];
+  NSString *url = [VMAgentConfigExporter endpointURLStringForPort:port];
+  if (url.length == 0) {
+    [self vm_flashButton:self.endpointCopyButton
+                    title:@"导出失败"
+                revertTo:@"复制端点 URL"];
+    return;
+  }
+  [UIPasteboard generalPasteboard].string = url;
+  [self vm_flashButton:self.endpointCopyButton
+                  title:@"已复制 ✓"
+              revertTo:@"复制端点 URL"];
 }
 
 @end

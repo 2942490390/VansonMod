@@ -1245,8 +1245,8 @@ static BOOL VMParseSettingInteger(NSString *text, int base, uint64_t *value) {
     }
 
     else if (indexPath.row == 5) {
-      cell.textLabel.text = @"Agent / MCP";
-      cell.detailTextLabel.text = @"LLM 与 MCP Server";
+      cell.textLabel.text = @"桌面通道";
+      cell.detailTextLabel.text = @"CE 调试服务与 MCP 协作";
       cell.imageView.image = [VMIconHelper compatibleSystemImageNamed:@"brain"];
       cell.imageView.tintColor = VMUIHelper.accentColor;
     }
