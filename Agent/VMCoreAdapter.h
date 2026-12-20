@@ -30,11 +30,21 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
                                          type:(NSString *)type
                                         error:(NSError **)err;
 
+/// 原始字节读取（CE 适配器使用）；内部经 _engineQueue 串行，失败返回 nil。
+- (nullable NSData *)readRawMemoryAt:(uint64_t)addr
+                              length:(NSUInteger)length
+                               error:(NSError **)err;
+
 /// value 可为 NSNumber 或 NSString；type 同 readMem（含 hex，写入走 writeRawData）。
 - (nullable NSDictionary *)writeMemWithAddress:(uint64_t)addr
                                           type:(NSString *)type
                                          value:(id)value
                                          error:(NSError **)err;
+
+/// 原始字节写入（CE 适配器使用）；内部经 _engineQueue 串行。调用方负责写入闸门。
+- (nullable NSDictionary *)writeRawMemory:(NSData *)data
+                                toAddress:(uint64_t)addr
+                                    error:(NSError **)err;
 
 #pragma mark - 搜索
 
@@ -80,6 +90,9 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
 
 /// 返回 dyld 全量模块（name / base / end / size）。
 - (nullable NSDictionary *)listModulesWithError:(NSError **)err;
+
+/// 系统进程列表；元素字段：pid(NSNumber) / name / path / bundle_id。
+- (NSArray<NSDictionary *> *)listProcessesWithError:(NSError **)err;
 
 /// 附加进程：会先拆掉旧的观察点会话，再 attachToPid:。
 - (nullable NSDictionary *)attachProcessWithPID:(pid_t)pid error:(NSError **)err;

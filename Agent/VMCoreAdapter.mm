@@ -3,6 +3,7 @@
 #import "../include/VMMemoryEngine.h"
 #import "../include/VMPointerChain.h"
 #import "../src/core/VMDebugEngine.h"
+#include "../src/core/SystemCore.hpp"
 
 #include <dispatch/dispatch.h>
 
@@ -490,6 +491,77 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
            @"value" : text,
            @"old_value" : oldValue ?: (id)[NSNull null],
            @"ok" : @YES};
+}
+
+#pragma mark - 原始字节读写（CE 适配器）
+
+- (NSData *)readRawMemoryAt:(uint64_t)addr length:(NSUInteger)length error:(NSError **)err {
+  if (length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"read length must be positive");
+    return nil;
+  }
+  if (length > 64u * 1024u * 1024u) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"read length exceeds 64MB cap");
+    return nil;
+  }
+  __block NSData *data = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    NSData *raw = [engine readRawMemory:addr length:(size_t)length];
+    if (raw.length != length) {
+      failure = VMAdapterError(VMCoreAdapterErrorEngineFailure,
+                               [NSString stringWithFormat:@"raw read failed at %@ (%lu bytes)",
+                                                          VMHexString(addr),
+                                                          (unsigned long)length]);
+      return;
+    }
+    data = raw;
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return data;
+}
+
+- (NSDictionary *)writeRawMemory:(NSData *)data toAddress:(uint64_t)addr error:(NSError **)err {
+  if (!data || data.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"write data is empty");
+    return nil;
+  }
+  if (data.length > 16u * 1024u * 1024u) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"write length exceeds 16MB cap");
+    return nil;
+  }
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    if (![engine writeRawData:data toAddress:addr]) {
+      failure = VMAdapterError(VMCoreAdapterErrorEngineFailure,
+                               [NSString stringWithFormat:@"raw write failed at %@ (%lu bytes)",
+                                                          VMHexString(addr),
+                                                          (unsigned long)data.length]);
+      return;
+    }
+    result = @{@"address" : VMHexString(addr),
+               @"written" : @(data.length),
+               @"ok" : @YES};
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
 }
 
 #pragma mark - 搜索
@@ -1053,6 +1125,29 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
   return @{@"count" : @(items.count), @"modules" : items};
 }
 
+- (NSArray<NSDictionary *> *)listProcessesWithError:(NSError **)err {
+  __block NSArray<NSDictionary *> *items = nil;
+  [self vm_sync:^{
+    std::vector<VMCore::ProcessInfo> processes = VMCore::SystemCore::getInstance().getProcessList();
+    NSMutableArray<NSDictionary *> *out = [NSMutableArray arrayWithCapacity:processes.size()];
+    for (const auto &info : processes) {
+      NSString *name = [NSString stringWithUTF8String:info.name.c_str()] ?: @"";
+      NSString *path = [NSString stringWithUTF8String:info.path.c_str()] ?: @"";
+      NSString *bundleID = [NSString stringWithUTF8String:info.bundleID.c_str()] ?: @"";
+      if (name.length == 0 && path.length > 0) {
+        name = [path lastPathComponent];
+      }
+      [out addObject:@{@"pid" : @(info.pid),
+                       @"name" : name,
+                       @"path" : path,
+                       @"bundle_id" : bundleID}];
+    }
+    items = out;
+  }];
+  (void)err;
+  return items ?: @[];
+}
+
 - (NSDictionary *)attachProcessWithPID:(pid_t)pid error:(NSError **)err {
   if (pid <= 0) {
     if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"pid must be positive");
@@ -1104,5 +1199,7 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
   (void)err;
   return result;
 }
+
+
 
 @end

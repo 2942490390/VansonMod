@@ -7,6 +7,10 @@ static NSString *const kVMAgentLLMModelKey = @"VMAgentLLMModel";
 static NSString *const kVMAgentLLMThinkingLevelKey = @"VMAgentLLMThinkingLevel";
 static NSString *const kVMAgentMCPEnabledKey = @"VMAgentMCPEnabled";
 static NSString *const kVMAgentMCPPortKey = @"VMAgentMCPPort";
+static NSString *const kVMAgentMCPPortMigratedKey = @"VMAgentMCPPortMigrated52737";
+static NSString *const kVMAgentCEEnabledKey = @"VMAgentCEEnabled";
+static NSString *const kVMAgentCEPortKey = @"VMAgentCEPort";
+static NSString *const kVMAgentCEAllowRemoteWriteKey = @"VMAgentCEAllowRemoteWrite";
 
 static NSString *const kVMAgentLLMService = @"com.vanson.mod.agent.llm";
 static NSString *const kVMAgentLLMAccount = @"api_key";
@@ -14,7 +18,9 @@ static NSString *const kVMAgentMCPService = @"com.vanson.mod.agent.mcp";
 static NSString *const kVMAgentMCPAccount = @"bearer_token";
 
 static NSString *const kVMAgentDefaultBaseURL = @"https://api.openai.com/v1";
-static const int kVMAgentDefaultMCPPort = 8765;
+static const int kVMAgentDefaultMCPPort = 52737;
+static const int kVMAgentLegacyMCPPort = 8765;
+static const int kVMAgentDefaultCEPort = 52736;
 
 @implementation VMAgentSettings
 
@@ -74,12 +80,51 @@ static const int kVMAgentDefaultMCPPort = 8765;
 }
 
 - (int)mcpPort {
-  NSInteger port = [[NSUserDefaults standardUserDefaults] integerForKey:kVMAgentMCPPortKey];
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  NSInteger port = [defaults integerForKey:kVMAgentMCPPortKey];
+  // 一次性迁移：旧默认端口 8765 -> 52737；用户手动改过的非 8765 端口保留。
+  if (![defaults boolForKey:kVMAgentMCPPortMigratedKey]) {
+    if (port == kVMAgentLegacyMCPPort) {
+      port = kVMAgentDefaultMCPPort;
+      [defaults setInteger:port forKey:kVMAgentMCPPortKey];
+    }
+    [defaults setBool:YES forKey:kVMAgentMCPPortMigratedKey];
+  }
   return port > 0 && port <= 65535 ? (int)port : kVMAgentDefaultMCPPort;
 }
 
 - (void)setMcpPort:(int)mcpPort {
-  [[NSUserDefaults standardUserDefaults] setInteger:mcpPort forKey:kVMAgentMCPPortKey];
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  [defaults setInteger:mcpPort forKey:kVMAgentMCPPortKey];
+  [defaults setBool:YES forKey:kVMAgentMCPPortMigratedKey];
+}
+
+#pragma mark - CE 配置
+
+- (BOOL)ceEnabled {
+  return [[NSUserDefaults standardUserDefaults] boolForKey:kVMAgentCEEnabledKey];
+}
+
+- (void)setCeEnabled:(BOOL)ceEnabled {
+  [[NSUserDefaults standardUserDefaults] setBool:ceEnabled forKey:kVMAgentCEEnabledKey];
+}
+
+- (int)cePort {
+  NSInteger port = [[NSUserDefaults standardUserDefaults] integerForKey:kVMAgentCEPortKey];
+  return port > 0 && port <= 65535 ? (int)port : kVMAgentDefaultCEPort;
+}
+
+- (void)setCePort:(int)cePort {
+  [[NSUserDefaults standardUserDefaults] setInteger:cePort forKey:kVMAgentCEPortKey];
+}
+
+- (BOOL)ceAllowRemoteWrite {
+  return [[NSUserDefaults standardUserDefaults] boolForKey:kVMAgentCEAllowRemoteWriteKey];
+}
+
+- (void)setCeAllowRemoteWrite:(BOOL)ceAllowRemoteWrite {
+  [[NSUserDefaults standardUserDefaults] setBool:ceAllowRemoteWrite
+                                          forKey:kVMAgentCEAllowRemoteWriteKey];
 }
 
 #pragma mark - 敏感字段（Keychain）

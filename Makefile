@@ -113,12 +113,16 @@ VansonMod_FILES = \
 	Agent/VMAuditLog.mm \
 	Agent/VMKeychainHelper.mm \
 	Agent/VMAgentSettings.mm \
+	Agent/VMDesktopLog.mm \
+	Agent/CE/VMCESHandleTable.mm \
+	Agent/CE/VMCEServerAdapter.mm \
+	Agent/CE/VMCEServer.mm \
 	AgentUI/VMAgentViewController.mm \
 	AgentUI/VMMCPSettingsViewController.mm
 
 # 依赖框架
 VansonMod_FRAMEWORKS = UIKit CoreGraphics AVFoundation MobileCoreServices UniformTypeIdentifiers LinkPresentation JavaScriptCore Security
-VansonMod_LIBRARIES = sqlite3
+VansonMod_LIBRARIES = sqlite3 z
 VansonMod_CFLAGS = -fobjc-arc -I. -Wno-error=\#warnings
 ifeq ($(VM_LANGUAGE_TRACE),1)
 VansonMod_CFLAGS += -DVM_LANGUAGE_TRACE=1
