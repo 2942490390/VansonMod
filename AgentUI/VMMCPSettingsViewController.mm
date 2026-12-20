@@ -46,7 +46,7 @@
 @property (nonatomic, strong) UILabel *mcpNoteLabel;
 
 @property (nonatomic, strong) UITextView *logTextView;
-@property (nonatomic, strong) UIButton *copyLogButton;
+@property (nonatomic, strong) UIButton *logCopyButton;
 @property (nonatomic, strong) UIButton *clearLogButton;
 @property (nonatomic, strong, nullable) NSTimer *refreshTimer;
 
@@ -125,9 +125,9 @@
   logTitle.textColor = [UIColor secondaryLabelColor];
   [logTitle setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
 
-  self.copyLogButton = [UIButton buttonWithType:UIButtonTypeSystem];
-  [self.copyLogButton setTitle:@"复制日志" forState:UIControlStateNormal];
-  [self.copyLogButton addTarget:self
+  self.logCopyButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  [self.logCopyButton setTitle:@"复制日志" forState:UIControlStateNormal];
+  [self.logCopyButton addTarget:self
                          action:@selector(vm_copyLog)
                forControlEvents:UIControlEventTouchUpInside];
 
@@ -138,7 +138,7 @@
                 forControlEvents:UIControlEventTouchUpInside];
 
   UIStackView *logHeader = [[UIStackView alloc] initWithArrangedSubviews:@[
-    logTitle, self.copyLogButton, self.clearLogButton
+    logTitle, self.logCopyButton, self.clearLogButton
   ]];
   logHeader.axis = UILayoutConstraintAxisHorizontal;
   logHeader.alignment = UIStackViewAlignmentCenter;
@@ -485,11 +485,11 @@
 - (void)vm_copyLog {
   NSString *text = [[VMDesktopLog shared] snapshotText] ?: @"";
   if (text.length == 0) {
-    [self vm_flashButton:self.copyLogButton title:@"暂无日志" revertTo:@"复制日志"];
+    [self vm_flashButton:self.logCopyButton title:@"暂无日志" revertTo:@"复制日志"];
     return;
   }
   [UIPasteboard generalPasteboard].string = text;
-  [self vm_flashButton:self.copyLogButton title:@"已复制 ✓" revertTo:@"复制日志"];
+  [self vm_flashButton:self.logCopyButton title:@"已复制 ✓" revertTo:@"复制日志"];
 }
 
 - (void)vm_clearLog {
