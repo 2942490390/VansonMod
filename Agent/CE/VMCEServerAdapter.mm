@@ -6,7 +6,6 @@
 #import "../../include/VMMemoryEngine.h"
 
 #include <mach/mach.h>
-#include <mach/mach_vm.h>
 #include <mach/vm_region.h>
 #include <stdlib.h>
 
