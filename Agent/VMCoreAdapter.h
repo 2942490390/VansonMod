@@ -70,6 +70,30 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
 /// count 为总条数（1..64），内部以 countBefore:0 countAfter:count-1 调用。
 - (nullable NSDictionary *)disasmAt:(uint64_t)pc count:(int)count error:(NSError **)err;
 
+/// 反汇编模块内 RVA 起始的 N 条 ARM64 指令。
+- (nullable NSDictionary *)disasmRVAWithModule:(NSString *)module
+                                        offset:(uint64_t)offset
+                                         count:(int)count
+                                         error:(NSError **)err;
+
+/// 读取模块内 RVA 的十六进制字节（length 1..4096）。
+- (nullable NSDictionary *)readRVAWithModule:(NSString *)module
+                                      offset:(uint64_t)offset
+                                      length:(int)length
+                                       error:(NSError **)err;
+
+/// RVA 补丁（非越狱环境返回 Unsupported，不触达引擎写入）。
+- (nullable NSDictionary *)patchRVAWithModule:(NSString *)module
+                                       offset:(uint64_t)offset
+                                     patchHex:(NSString *)patchHex
+                                       error:(NSError **)err;
+
+/// 地址符号化：返回 "Module + 0xOFFSET"。
+- (nullable NSDictionary *)symbolicateAddress:(uint64_t)addr error:(NSError **)err;
+
+/// 地址所属模块（module / base / offset）。
+- (nullable NSDictionary *)moduleForAddress:(uint64_t)addr error:(NSError **)err;
+
 #pragma mark - 硬件断点
 
 /// mode 支持：w / r / rw，可带字节宽度后缀，如 "w:8"（宽度 1/2/4/8，默认 4）。
@@ -99,6 +123,11 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
 
 /// 分离：拆观察点 + 清空 targetTask/targetPid。引擎无独立 detach，task port 由下次 attach 时释放。
 - (nullable NSDictionary *)detachProcessWithError:(NSError **)err;
+
+#pragma mark - 脚本执行
+
+/// JavaScriptCore 脚本执行（同步桥接）；非越狱环境返回 Unsupported。
+- (nullable NSDictionary *)executeScript:(NSString *)script error:(NSError **)err;
 
 @end
 

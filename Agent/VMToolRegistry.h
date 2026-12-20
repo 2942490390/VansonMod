@@ -12,6 +12,7 @@ typedef NS_ENUM(NSInteger, VMToolRegistryErrorCode) {
   VMToolRegistryErrorRateLimited = 3,
   VMToolRegistryErrorHandlerFailed = 4,
   VMToolRegistryErrorInvalidDefinition = 5,
+  VMToolRegistryErrorWriteDisabled = 6,
 };
 
 /// 工具注册中心：注册、列举、调用。调用链固定为
@@ -31,6 +32,17 @@ typedef NS_ENUM(NSInteger, VMToolRegistryErrorCode) {
 
 /// includeRestricted = YES 时无条件返回全部工具；NO 时按环境隐藏 `rva_*`。
 - (NSArray<NSDictionary *> *)listToolsWithIncludeRestricted:(BOOL)includeRestricted;
+
+/// MCP 对外工具清单：名称使用 `vm_*` 别名，隐藏当前关闭的写入/断点/补丁/脚本类工具。
+- (NSArray<NSDictionary *> *)listMCPTools;
+
+/// 将 MCP 外部名称（`vm_*` 或旧名）解析为内部规范工具名；未知返回 nil。
+- (nullable NSString *)canonicalToolNameForName:(NSString *)name;
+
+/// MCP 工具调用：接受 `vm_*` 别名与旧名；写入/断点类在设置关闭时直接拒绝（不触达 handler）。
+- (nullable id)callMCPTool:(NSString *)name
+                       args:(nullable NSDictionary *)args
+                      error:(NSError **)err;
 
 - (nullable id)callTool:(NSString *)name
                    args:(nullable NSDictionary *)args

@@ -1,6 +1,7 @@
 #import "VMToolRegistry.h"
 
 #import "VMCoreAdapter.h"
+#import "VMAgentSettings.h"
 #import "VMAuditLog.h"
 #import "VMMiddleware.h"
 #import "VMReportStore.h"
@@ -77,6 +78,99 @@ static VMToolGuard VMAddressGuard(void) {
   } copy];
 }
 
+/// RVA 偏移按十六进制解析（支持 `0x` 前缀或裸十六进制）。
+static BOOL VMParseHexOffsetValue(id raw, uint64_t *out) {
+  if ([raw isKindOfClass:[NSNumber class]]) {
+    if (out) *out = [(NSNumber *)raw unsignedLongLongValue];
+    return YES;
+  }
+  if (![raw isKindOfClass:[NSString class]]) return NO;
+  NSString *text = [(NSString *)raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (text.length == 0) return NO;
+  const char *cstr = text.UTF8String;
+  char *end = NULL;
+  int base = ([text hasPrefix:@"0x"] || [text hasPrefix:@"0X"]) ? 0 : 16;
+  unsigned long long value = strtoull(cstr, &end, base);
+  if (end == cstr || (end && *end != '\0')) return NO;
+  if (out) *out = (uint64_t)value;
+  return YES;
+}
+
+static VMToolGuard VMModuleGuard(void) {
+  return [^BOOL(NSDictionary *args, NSError **err) {
+    NSString *module = args[@"module"];
+    if ([module isKindOfClass:[NSString class]] &&
+        module.length > 0 &&
+        [[module stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] length] > 0) {
+      return YES;
+    }
+    if (err) *err = VMToolError(VMToolRegistryErrorGuardRejected, @"argument 'module' is missing or invalid");
+    return NO;
+  } copy];
+}
+
+static VMToolGuard VMModuleOffsetGuard(void) {
+  VMToolGuard moduleGuard = VMModuleGuard();
+  return [^BOOL(NSDictionary *args, NSError **err) {
+    if (!moduleGuard(args, err)) return NO;
+    uint64_t offset = 0;
+    if (VMParseHexOffsetValue(args[@"offset"], &offset)) return YES;
+    if (err) *err = VMToolError(VMToolRegistryErrorGuardRejected,
+                                @"argument 'offset' is missing or invalid (expected hex offset)");
+    return NO;
+  } copy];
+}
+
+/// 旧内部名 -> MCP 对外 vm_* 名称（保留旧名供 Skill/Orchestrator 调用）。
+static NSDictionary<NSString *, NSString *> *VMMCPExternalNameByCanonical(void) {
+  static NSDictionary<NSString *, NSString *> *map;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    map = @{
+      @"read_mem" : @"vm_memory_read",
+      @"write_mem" : @"vm_memory_write",
+      @"search" : @"vm_memory_scan",
+      @"search_results" : @"vm_memory_scan_results",
+      @"pointer_chain" : @"vm_pointer_chain",
+      @"disasm" : @"vm_disasm",
+      @"watchpoint_set" : @"vm_watchpoint_set",
+      @"watchpoint_clear" : @"vm_watchpoint_clear",
+      @"watchpoint_hits" : @"vm_watchpoint_hits",
+      @"probe_env" : @"vm_probe_env",
+      @"list_modules" : @"vm_list_modules",
+      @"attach" : @"vm_attach_process",
+      @"detach" : @"vm_detach_process",
+      @"get_report" : @"vm_get_report",
+    };
+  });
+  return map;
+}
+
+static NSDictionary<NSString *, NSString *> *VMMCPCanonicalByExternal(void) {
+  static NSDictionary<NSString *, NSString *> *map;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    NSMutableDictionary<NSString *, NSString *> *reverse = [NSMutableDictionary dictionary];
+    [VMMCPExternalNameByCanonical() enumerateKeysAndObjectsUsingBlock:^(id key, id obj, BOOL *stop) {
+      reverse[(NSString *)obj] = (NSString *)key;
+    }];
+    map = [reverse copy];
+  });
+  return map;
+}
+
+/// 需要「允许 MCP 写入与断点」开关的高风险内部工具。
+static BOOL VMMCPToolRequiresWriteAccess(NSString *canonicalName) {
+  static NSSet<NSString *> *names;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    names = [NSSet setWithArray:@[
+      @"write_mem", @"watchpoint_set", @"vm_rva_patch", @"vm_script_execute"
+    ]];
+  });
+  return canonicalName.length > 0 && [names containsObject:canonicalName];
+}
+
 #pragma mark - Private interface
 
 @interface VMToolRegistry ()
@@ -94,6 +188,9 @@ static VMToolGuard VMAddressGuard(void) {
 - (void)vm_registerWatchpointTools;
 - (void)vm_registerSessionTools;
 - (void)vm_registerReportTools;
+- (void)vm_registerExtraTools;
+- (void)vm_registerRVATools;
+- (void)vm_registerScriptTools;
 
 - (id)vm_summarizedResult:(id)result tool:(NSString *)name;
 - (NSDictionary *)vm_summaryForPayload:(id)payload handle:(NSString *)handle;
@@ -129,6 +226,9 @@ static VMToolGuard VMAddressGuard(void) {
     [registry vm_registerWatchpointTools];
     [registry vm_registerSessionTools];
     [registry vm_registerReportTools];
+    [registry vm_registerExtraTools];
+    [registry vm_registerRVATools];
+    [registry vm_registerScriptTools];
   });
 }
 
@@ -191,6 +291,63 @@ static VMToolGuard VMAddressGuard(void) {
   return items;
 }
 
+/// 将 MCP 外部名称解析为内部规范工具名。
+- (NSString *)canonicalToolNameForName:(NSString *)name {
+  if (![name isKindOfClass:[NSString class]] || name.length == 0) return nil;
+  NSString *canonical = VMMCPCanonicalByExternal()[name];
+  if (canonical.length > 0) return canonical;
+  [_toolsLock lock];
+  BOOL exists = _tools[name] != nil;
+  [_toolsLock unlock];
+  return exists ? name : nil;
+}
+
+- (NSArray<NSDictionary *> *)listMCPTools {
+  [VMToolRegistry setup];
+  BOOL allowWrite = [VMAgentSettings sharedSettings].mcpAllowWrite;
+
+  NSDictionary<NSString *, VMToolDefinition *> *snapshot;
+  [_toolsLock lock];
+  snapshot = [_tools copy];
+  [_toolsLock unlock];
+
+  NSDictionary<NSString *, NSString *> *externalNames = VMMCPExternalNameByCanonical();
+  NSArray<NSString *> *names = [snapshot.allKeys sortedArrayUsingSelector:@selector(compare:)];
+  NSMutableArray<NSDictionary *> *items = [NSMutableArray arrayWithCapacity:names.count];
+  for (NSString *name in names) {
+    if (!allowWrite && VMMCPToolRequiresWriteAccess(name)) continue;
+    VMToolDefinition *def = snapshot[name];
+    NSString *externalName = externalNames[name] ?: name;
+    [items addObject:@{@"name" : externalName,
+                       @"description" : def.desc ?: @"",
+                       @"input_schema" : def.inputSchema ?: @{},
+                       @"annotations" : def.annotations ?: @{}}];
+  }
+  [items sortUsingComparator:^NSComparisonResult(NSDictionary *lhs, NSDictionary *rhs) {
+    return [lhs[@"name"] compare:rhs[@"name"]];
+  }];
+  return items;
+}
+
+- (id)callMCPTool:(NSString *)name args:(NSDictionary *)args error:(NSError **)err {
+  NSString *canonical = [self canonicalToolNameForName:name];
+  if (canonical.length == 0) {
+    if (err) {
+      *err = VMToolError(VMToolRegistryErrorUnknownTool,
+                         [NSString stringWithFormat:@"tool '%@' is not registered", name ?: @""]);
+    }
+    return nil;
+  }
+  if (VMMCPToolRequiresWriteAccess(canonical) && ![VMAgentSettings sharedSettings].mcpAllowWrite) {
+    if (err) {
+      *err = VMToolError(VMToolRegistryErrorWriteDisabled,
+                         @"MCP 写入与断点工具已禁用：请在设置中开启「允许 MCP 写入与断点」");
+    }
+    return nil;
+  }
+  return [self callTool:canonical args:args error:err];
+}
+
 /// 越狱状态缓存；依据 probe_env 工具返回的 jailbroken 字段。
 - (BOOL)vm_isJailbroken {
   [_toolsLock lock];
@@ -215,6 +372,8 @@ static VMToolGuard VMAddressGuard(void) {
     if (err) *err = VMToolError(VMToolRegistryErrorUnknownTool, @"tool name is empty");
     return nil;
   }
+  NSString *resolvedName = [self canonicalToolNameForName:name];
+  if (resolvedName.length > 0) name = resolvedName;
   VMToolDefinition *def;
   [_toolsLock lock];
   def = _tools[name];
@@ -479,6 +638,169 @@ static VMToolGuard VMAddressGuard(void) {
              }
            handler:^id(NSDictionary *args, NSError **err) {
              return [[VMReportStore shared] getReportWithHandle:args[@"handle"] error:err];
+           }];
+}
+
+#pragma mark - 工具注册（域 G：进程/符号/报告扩展）
+
+- (void)vm_registerExtraTools {
+  [self vm_addTool:@"vm_list_processes"
+              desc:@"列出系统进程（pid / name / path / bundle_id）"
+            schema:VMObjectSchema(@{}, @[])
+       annotations:VMAnnotations(YES, NO, YES, NO)
+             guard:nil
+           handler:^id(NSDictionary *args, NSError **err) {
+             NSArray<NSDictionary *> *processes = [[VMCoreAdapter shared] listProcessesWithError:err];
+             if (!processes) return nil;
+             return @{@"count" : @(processes.count), @"processes" : processes};
+           }];
+
+  [self vm_addTool:@"vm_symbolicate_address"
+              desc:@"将绝对地址符号化为 Module + 0xOFFSET"
+            schema:VMObjectSchema(@{@"address" : VMAddressProperty(@"目标地址")}, @[ @"address" ])
+       annotations:VMAnnotations(YES, NO, YES, NO)
+             guard:VMAddressGuard()
+           handler:^id(NSDictionary *args, NSError **err) {
+             uint64_t address = 0;
+             VMParseAddressValue(args[@"address"], &address);
+             return [[VMCoreAdapter shared] symbolicateAddress:address error:err];
+           }];
+
+  [self vm_addTool:@"vm_module_for_address"
+              desc:@"查询地址所属模块与模块内偏移"
+            schema:VMObjectSchema(@{@"address" : VMAddressProperty(@"目标地址")}, @[ @"address" ])
+       annotations:VMAnnotations(YES, NO, YES, NO)
+             guard:VMAddressGuard()
+           handler:^id(NSDictionary *args, NSError **err) {
+             uint64_t address = 0;
+             VMParseAddressValue(args[@"address"], &address);
+             return [[VMCoreAdapter shared] moduleForAddress:address error:err];
+           }];
+
+  [self vm_addTool:@"vm_report_list"
+              desc:@"按 cursor 增量列举被摘要化的报告（不含 payload）"
+            schema:VMObjectSchema(@{@"cursor" : @{@"type" : @"string",
+                                                  @"description" : @"上次返回的最后一项 cursor；首次不传"},
+                                    @"limit" : @{@"type" : @"integer",
+                                                 @"minimum" : @1,
+                                                 @"maximum" : @100,
+                                                 @"default" : @24}},
+                                  @[])
+       annotations:VMAnnotations(YES, NO, YES, NO)
+             guard:nil
+           handler:^id(NSDictionary *args, NSError **err) {
+             NSString *cursor = [args[@"cursor"] isKindOfClass:[NSString class]] ? args[@"cursor"] : nil;
+             int limit = args[@"limit"] ? [args[@"limit"] intValue] : 24;
+             if (limit < 1) limit = 1;
+             if (limit > 100) limit = 100;
+             NSArray<NSDictionary *> *reports =
+                 [[VMReportStore shared] getReportsWithCursor:cursor limit:limit error:err];
+             if (!reports) return nil;
+             return @{@"count" : @(reports.count), @"reports" : reports};
+           }];
+}
+
+#pragma mark - 工具注册（域 H：RVA 读取/反汇编/补丁）
+
+- (void)vm_registerRVATools {
+  [self vm_addTool:@"vm_disasm_rva"
+              desc:@"从模块 + RVA 偏移起反汇编 N 条 ARM64 指令"
+            schema:VMObjectSchema(@{@"module" : @{@"type" : @"string",
+                                                  @"description" : @"模块名或路径，如 VansonMod 或 /usr/lib/dyld"},
+                                    @"offset" : VMAddressProperty(@"模块内十六进制偏移（如 0x1A2B 或 1A2B）"),
+                                    @"count" : @{@"type" : @"integer",
+                                                 @"minimum" : @1,
+                                                 @"maximum" : @64,
+                                                 @"default" : @8}},
+                                  @[ @"module", @"offset" ])
+       annotations:VMAnnotations(YES, NO, YES, NO)
+             guard:VMModuleOffsetGuard()
+           handler:^id(NSDictionary *args, NSError **err) {
+             uint64_t offset = 0;
+             VMParseHexOffsetValue(args[@"offset"], &offset);
+             int count = args[@"count"] ? [args[@"count"] intValue] : 8;
+             return [[VMCoreAdapter shared] disasmRVAWithModule:args[@"module"]
+                                                         offset:offset
+                                                          count:count
+                                                          error:err];
+           }];
+
+  [self vm_addTool:@"vm_rva_read"
+              desc:@"读取模块内 RVA 的十六进制字节（1..4096 字节）"
+            schema:VMObjectSchema(@{@"module" : @{@"type" : @"string",
+                                                  @"description" : @"模块名或路径"},
+                                    @"offset" : VMAddressProperty(@"模块内十六进制偏移"),
+                                    @"length" : @{@"type" : @"integer",
+                                                  @"minimum" : @1,
+                                                  @"maximum" : @4096,
+                                                  @"default" : @32}},
+                                  @[ @"module", @"offset" ])
+       annotations:VMAnnotations(YES, NO, YES, NO)
+             guard:VMModuleOffsetGuard()
+           handler:^id(NSDictionary *args, NSError **err) {
+             uint64_t offset = 0;
+             VMParseHexOffsetValue(args[@"offset"], &offset);
+             int length = args[@"length"] ? [args[@"length"] intValue] : 32;
+             return [[VMCoreAdapter shared] readRVAWithModule:args[@"module"]
+                                                       offset:offset
+                                                       length:length
+                                                        error:err];
+           }];
+
+  [self vm_addTool:@"vm_rva_patch"
+              desc:@"向模块 RVA 写入补丁字节（需开启允许 MCP 写入与断点且越狱环境）"
+            schema:VMObjectSchema(@{@"module" : @{@"type" : @"string",
+                                                  @"description" : @"模块名或路径"},
+                                    @"offset" : VMAddressProperty(@"模块内十六进制偏移"),
+                                    @"patchHex" : @{@"type" : @"string",
+                                                    @"description" : @"十六进制补丁字节，如 \"1F 20 03 D5\" 或 \"1f2003d5\""}},
+                                  @[ @"module", @"offset", @"patchHex" ])
+       annotations:VMAnnotations(NO, YES, YES, NO)
+             guard:^BOOL(NSDictionary *args, NSError **err) {
+               uint64_t offset = 0;
+               if (!VMParseHexOffsetValue(args[@"offset"], &offset)) {
+                 if (err) *err = VMToolError(VMToolRegistryErrorGuardRejected, @"argument 'offset' is missing or invalid");
+                 return NO;
+               }
+               NSString *module = args[@"module"];
+               if (![module isKindOfClass:[NSString class]] || module.length == 0) {
+                 if (err) *err = VMToolError(VMToolRegistryErrorGuardRejected, @"argument 'module' is missing or invalid");
+                 return NO;
+               }
+               NSString *patchHex = args[@"patchHex"];
+               if (![patchHex isKindOfClass:[NSString class]] || patchHex.length == 0) {
+                 if (err) *err = VMToolError(VMToolRegistryErrorGuardRejected, @"argument 'patchHex' is missing");
+                 return NO;
+               }
+               return YES;
+             }
+           handler:^id(NSDictionary *args, NSError **err) {
+             uint64_t offset = 0;
+             VMParseHexOffsetValue(args[@"offset"], &offset);
+             return [[VMCoreAdapter shared] patchRVAWithModule:args[@"module"]
+                                                        offset:offset
+                                                      patchHex:args[@"patchHex"]
+                                                         error:err];
+           }];
+}
+
+#pragma mark - 工具注册（域 I：脚本执行）
+
+- (void)vm_registerScriptTools {
+  [self vm_addTool:@"vm_script_execute"
+              desc:@"执行 JavaScript 脚本（高风险：需开启允许 MCP 写入与断点且越狱环境）"
+            schema:VMObjectSchema(@{@"script" : @{@"type" : @"string",
+                                                   @"description" : @"JavaScript 源码（可访问 vm.* 导出接口）"}},
+                                  @[ @"script" ])
+       annotations:VMAnnotations(NO, YES, NO, YES)
+             guard:^BOOL(NSDictionary *args, NSError **err) {
+               NSString *script = args[@"script"];
+               if ([script isKindOfClass:[NSString class]] && script.length > 0) return YES;
+               if (err) *err = VMToolError(VMToolRegistryErrorGuardRejected, @"argument 'script' is missing");
+               return NO;
+             }
+           handler:^id(NSDictionary *args, NSError **err) {
+             return [[VMCoreAdapter shared] executeScript:args[@"script"] error:err];
            }];
 }
 

@@ -1,12 +1,14 @@
 #import "VMMCPServer.h"
 
-#import "VMJSONRPC.h"
 #import "VMAgentSettings.h"
+#import "VMDesktopLog.h"
+#import "VMJSONRPC.h"
 #import "VMToolRegistry.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -19,7 +21,8 @@ static const size_t kVMHTTPHeadCap = 16 * 1024;
 static const size_t kVMHTTPBodyCap = 1024 * 1024;
 static const NSTimeInterval kVMHTTPIOTimeout = 5.0;
 static const NSInteger kVMHTTPMaxConnections = 8;
-static NSString *const kVMMCPProtocolVersion = @"2025-11-25";
+static NSString *const kVMMCPProtocolVersion2024 = @"2024-11-05";
+static NSString *const kVMMCPProtocolVersion2025 = @"2025-06-18";
 
 #pragma mark - Socket helpers
 
@@ -72,22 +75,61 @@ static NSString *VMHTTPStatusText(int status) {
   }
 }
 
-static NSData *VMHTTPResponseData(int status, NSData *body) {
+static NSData *VMHTTPResponseDataWithHeaders(int status,
+                                             NSData *body,
+                                             NSString *contentType,
+                                             NSDictionary<NSString *, NSString *> *extraHeaders) {
   NSMutableString *head = [NSMutableString stringWithFormat:@"HTTP/1.1 %d %@\r\n", status, VMHTTPStatusText(status)];
-  [head appendString:@"Content-Type: application/json\r\n"];
+  [head appendFormat:@"Content-Type: %@\r\n", contentType.length ? contentType : @"application/json"];
   [head appendFormat:@"Content-Length: %lu\r\n", (unsigned long)(body ? body.length : 0)];
   [head appendString:@"Connection: close\r\n"];
   [head appendString:@"Cache-Control: no-store\r\n"];
+  for (NSString *key in extraHeaders.allKeys) {
+    id value = extraHeaders[key];
+    if (![key isKindOfClass:[NSString class]] || ![value isKindOfClass:[NSString class]]) continue;
+    [head appendFormat:@"%@: %@\r\n", key, value];
+  }
   [head appendString:@"\r\n"];
   NSMutableData *data = [[head dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
   if (body.length) [data appendData:body];
   return data;
 }
 
+static NSData *VMHTTPResponseData(int status, NSData *body) {
+  return VMHTTPResponseDataWithHeaders(status, body, @"application/json", nil);
+}
+
+static NSData *VMHTTPJSONResponseData(int status,
+                                      NSData *body,
+                                      NSDictionary<NSString *, NSString *> *extraHeaders) {
+  return VMHTTPResponseDataWithHeaders(status, body, @"application/json", extraHeaders);
+}
+
+static NSData *VMHTTPSSEResponseData(int status,
+                                     NSData *jsonBody,
+                                     NSDictionary<NSString *, NSString *> *extraHeaders) {
+  NSString *text = nil;
+  if (jsonBody.length) {
+    text = [[NSString alloc] initWithData:jsonBody encoding:NSUTF8StringEncoding];
+  }
+  if (text.length == 0) text = @"{}";
+  NSString *sse = [NSString stringWithFormat:@"event: message\ndata: %@\n\n", text];
+  NSData *sseData = [sse dataUsingEncoding:NSUTF8StringEncoding];
+  return VMHTTPResponseDataWithHeaders(status, sseData, @"text/event-stream", extraHeaders);
+}
+
 static NSData *VMHTTPErrorData(int status, NSString *message) {
   NSDictionary *payload = @{@"error" : message ?: @""};
   NSData *body = [NSJSONSerialization dataWithJSONObject:payload options:0 error:NULL];
   return VMHTTPResponseData(status, body);
+}
+
+static BOOL VMPrefersSSEForAccept(NSString *accept) {
+  if (![accept isKindOfClass:[NSString class]]) return NO;
+  NSString *lower = accept.lowercaseString;
+  if ([lower rangeOfString:@"text/event-stream"].location == NSNotFound) return NO;
+  if ([lower rangeOfString:@"application/json"].location != NSNotFound) return NO;
+  return YES;
 }
 
 static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
@@ -119,13 +161,15 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   int _listenFD;
   BOOL _runningFlag;
   int _boundPort;
-  NSString *_token;
   NSString *_lastError;
+  uint64_t _requestCount;
   NSLock *_stateLock;
   dispatch_queue_t _acceptQueue;
   dispatch_queue_t _connectionQueue;
   dispatch_queue_t _rpcQueue;
   dispatch_semaphore_t _connectionGate;
+  dispatch_semaphore_t _acceptDone;
+  NSMutableSet<NSNumber *> *_clientFDs;
 }
 
 + (instancetype)shared {
@@ -143,11 +187,13 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
     _listenFD = -1;
     _runningFlag = NO;
     _boundPort = 0;
+    _requestCount = 0;
     _stateLock = [[NSLock alloc] init];
     _acceptQueue = dispatch_queue_create("com.vanson.mod.agent.mcp.accept", DISPATCH_QUEUE_SERIAL);
     _connectionQueue = dispatch_queue_create("com.vanson.mod.agent.mcp.conn", DISPATCH_QUEUE_CONCURRENT);
     _rpcQueue = dispatch_queue_create("com.vanson.mod.agent.mcp.rpc", DISPATCH_QUEUE_SERIAL);
     _connectionGate = dispatch_semaphore_create(kVMHTTPMaxConnections);
+    _clientFDs = [NSMutableSet set];
   }
   return self;
 }
@@ -175,18 +221,37 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   return message;
 }
 
+- (uint64_t)requestCount {
+  [_stateLock lock];
+  uint64_t count = _requestCount;
+  [_stateLock unlock];
+  return count;
+}
+
 - (void)vm_recordError:(NSString *)message {
   [_stateLock lock];
   _lastError = [message copy];
   [_stateLock unlock];
-  NSLog(@"[VMMCPServer] %@", message ?: @"");
+  [[VMDesktopLog shared] logChannel:@"MCP" format:@"错误：%@", message ?: @""];
+}
+
+- (uint64_t)vm_incrementRequestCount {
+  [_stateLock lock];
+  _requestCount++;
+  uint64_t value = _requestCount;
+  [_stateLock unlock];
+  return value;
 }
 
 #pragma mark - 生命周期
 
 - (void)startWithPort:(int)port token:(NSString *)token {
+  if (port <= 0 || port > 65535) {
+    [self vm_recordError:[NSString stringWithFormat:@"invalid port %d", port]];
+    return;
+  }
   if (self.isRunning) return;
-  (void)token;  // Phase 8：token 统一由 Keychain 提供，参数保留仅为兼容既有调用
+  (void)token;
   NSString *effectiveToken = [self vm_effectiveToken];
   if (effectiveToken.length == 0) return;
 
@@ -197,13 +262,20 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   [VMToolRegistry setup];
   [_stateLock lock];
   _listenFD = fd;
-  _token = [effectiveToken copy];
   _boundPort = boundPort;
   _lastError = nil;
   _runningFlag = YES;
+  _requestCount = 0;
+  _acceptDone = dispatch_semaphore_create(0);
+  [_clientFDs removeAllObjects];
   [_stateLock unlock];
+
+  [[VMDesktopLog shared] logChannel:@"MCP"
+                             format:@"协作服务已启动 http://127.0.0.1:%d/mcp · MCP 2024-11-05 / 2025-06-18 · 仅限本机",
+                                    boundPort];
+  int listenFD = fd;
   dispatch_async(_acceptQueue, ^{
-    [self vm_acceptLoop:fd];
+    [self vm_acceptLoop:listenFD];
   });
 }
 
@@ -243,8 +315,10 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
   if (bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0 || listen(fd, 16) != 0) {
+    int savedErrno = errno;
     close(fd);
-    [self vm_recordError:[NSString stringWithFormat:@"bind/listen failed on port %d (errno %d)", port, errno]];
+    [self vm_recordError:[NSString stringWithFormat:@"bind/listen failed on 127.0.0.1:%d (errno %d)",
+                                                    port, savedErrno]];
     return -1;
   }
   socklen_t addressLength = sizeof(address);
@@ -258,12 +332,26 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
 
 - (void)stop {
   [_stateLock lock];
-  BOOL running = _runningFlag;
+  if (!_runningFlag) {
+    [_stateLock unlock];
+    return;
+  }
   _runningFlag = NO;
   int fd = _listenFD;
+  NSArray<NSNumber *> *clients = _clientFDs.allObjects;
+  dispatch_semaphore_t done = _acceptDone;
   [_stateLock unlock];
-  if (!running) return;
+
   if (fd >= 0) shutdown(fd, SHUT_RDWR);
+  for (NSNumber *client in clients) {
+    shutdown(client.intValue, SHUT_RDWR);
+  }
+  // 等待 accept 循环真正 close 监听 fd 后再返回，避免改端口立即重启时 bind 竞态。
+  if (done) {
+    dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC));
+    dispatch_semaphore_wait(done, deadline);
+  }
+  [[VMDesktopLog shared] logChannel:@"MCP" format:@"协作服务已停止"];
 }
 
 #pragma mark - Accept
@@ -275,16 +363,40 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
     descriptor.events = POLLIN;
     descriptor.revents = 0;
     int ready = poll(&descriptor, 1, 200);
-    if (ready <= 0) continue;
-    if (!(descriptor.revents & POLLIN)) continue;
+    if (ready < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    if (ready == 0) continue;
+    if (!(descriptor.revents & POLLIN)) {
+      if (descriptor.revents & (POLLHUP | POLLERR | POLLNVAL)) break;
+      continue;
+    }
     int client = accept(listenFD, NULL, NULL);
-    if (client < 0) continue;
+    if (client < 0) {
+      if (errno == EINTR) continue;
+      if (!self.isRunning) break;
+      continue;
+    }
+    if (!self.isRunning) {
+      close(client);
+      break;
+    }
     if (dispatch_semaphore_wait(_connectionGate, DISPATCH_TIME_NOW) != 0) {
       close(client);
       continue;
     }
+    int one = 1;
+    setsockopt(client, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+    [_stateLock lock];
+    [_clientFDs addObject:@(client)];
+    [_stateLock unlock];
     dispatch_async(_connectionQueue, ^{
       [self vm_handleClient:client];
+      [_stateLock lock];
+      [self->_clientFDs removeObject:@(client)];
+      [_stateLock unlock];
       dispatch_semaphore_signal(self->_connectionGate);
     });
   }
@@ -292,9 +404,13 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   [_stateLock lock];
   if (_listenFD == listenFD) _listenFD = -1;
   [_stateLock unlock];
+  if (_acceptDone) {
+    dispatch_semaphore_signal(_acceptDone);
+  }
 }
 
 - (void)vm_handleClient:(int)fd {
+  [[VMDesktopLog shared] logChannel:@"MCP" format:@"连接已建立 fd=%d", fd];
   struct timeval timeout;
   timeout.tv_sec = (time_t)kVMHTTPIOTimeout;
   timeout.tv_usec = 0;
@@ -315,6 +431,7 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   }
   if (response.length) VMWriteAll(fd, response.bytes, response.length);
   close(fd);
+  [[VMDesktopLog shared] logChannel:@"MCP" format:@"连接关闭 fd=%d", fd];
 }
 
 #pragma mark - 请求读取
@@ -417,16 +534,29 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
 #pragma mark - 路由与鉴权
 
 - (NSData *)vm_responseForRequest:(VMMCPHTTPRequest *)request {
-  if (![request.method isEqualToString:@"POST"]) return VMHTTPErrorData(405, @"only POST /mcp is supported");
-  if (![request.path isEqualToString:@"/mcp"]) return VMHTTPErrorData(404, @"not found");
-  if (![self vm_isOriginAllowed:request.headers[@"origin"]]) return VMHTTPErrorData(403, @"origin rejected");
-  if (![self vm_isAuthorized:request.headers[@"authorization"]]) return VMHTTPErrorData(401, @"unauthorized");
+  if (![request.path isEqualToString:@"/mcp"]) {
+    [[VMDesktopLog shared] logChannel:@"MCP" format:@"拒绝请求 %@ %@ -> 404", request.method, request.path];
+    return VMHTTPErrorData(404, @"not found");
+  }
+  if (![request.method isEqualToString:@"POST"]) {
+    return VMHTTPErrorData(405, @"only POST /mcp is supported");
+  }
+  [self vm_incrementRequestCount];
+  if (![self vm_isOriginAllowed:request.headers[@"origin"]]) {
+    [[VMDesktopLog shared] logChannel:@"MCP" format:@"Origin 拒绝 403"];
+    return VMHTTPErrorData(403, @"origin rejected");
+  }
+  if (![self vm_isAuthorized:request.headers[@"authorization"]]) {
+    [[VMDesktopLog shared] logChannel:@"MCP" format:@"鉴权失败 401 (%@ %@)", request.method, request.path];
+    return VMHTTPErrorData(401, @"unauthorized");
+  }
   NSString *contentType = [request.headers[@"content-type"] lowercaseString];
   if (contentType.length && ![contentType hasPrefix:@"application/json"]) {
     return VMHTTPErrorData(415, @"unsupported media type");
   }
   if (request.body.length == 0) return VMHTTPErrorData(400, @"empty body");
-  return [self vm_handleRPCBody:request.body];
+  NSString *accept = request.headers[@"accept"] ?: @"";
+  return [self vm_handleRPCBody:request.body accept:accept];
 }
 
 - (BOOL)vm_isAuthorized:(NSString *)header {
@@ -434,12 +564,8 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   NSString *prefix = @"Bearer ";
   if (![header hasPrefix:prefix]) return NO;
   NSString *presented = [header substringFromIndex:prefix.length];
+  // 实时读 Keychain：Token 重新生成后旧 Token 立即失效，不做启动时 Token 回退。
   NSString *expected = [VMAgentSettings sharedSettings].mcpBearerToken;
-  if (expected.length == 0) {
-    [_stateLock lock];
-    expected = _token;
-    [_stateLock unlock];
-  }
   if (expected.length == 0) return NO;
   return VMConstantTimeEqual(presented, expected);
 }
@@ -456,15 +582,25 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
 
 #pragma mark - JSON-RPC 处理
 
-- (NSData *)vm_handleRPCBody:(NSData *)body {
+- (NSData *)vm_handleRPCBody:(NSData *)body accept:(NSString *)accept {
   __block NSData *response = nil;
   dispatch_sync(_rpcQueue, ^{
-    response = [self vm_processRPCData:body];
+    response = [self vm_processRPCData:body accept:accept];
   });
   return response;
 }
 
-- (NSData *)vm_processRPCData:(NSData *)body {
+- (NSData *)vm_httpResponseWithPayload:(NSData *)payload
+                                status:(int)status
+                                accept:(NSString *)accept
+                           extraHeaders:(NSDictionary<NSString *, NSString *> *)extraHeaders {
+  if (status == 200 && VMPrefersSSEForAccept(accept)) {
+    return VMHTTPSSEResponseData(status, payload, extraHeaders);
+  }
+  return VMHTTPJSONResponseData(status, payload, extraHeaders);
+}
+
+- (NSData *)vm_processRPCData:(NSData *)body accept:(NSString *)accept {
   NSError *parseError = nil;
   VMJSONRPCRequest *request = [VMJSONRPC requestFromData:body error:&parseError];
   if (!request) {
@@ -473,10 +609,13 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
                                           code:code
                                        message:parseError.localizedDescription ?: @"invalid request"
                                           data:nil];
-    return VMHTTPResponseData(200, payload);
+    return [self vm_httpResponseWithPayload:payload status:200 accept:accept extraHeaders:nil];
   }
-  if (request.isNotification) return VMHTTPResponseData(202, nil);
+  if (request.isNotification) {
+    return VMHTTPJSONResponseData(202, nil, nil);
+  }
 
+  BOOL isInitialize = [request.method isEqualToString:@"initialize"];
   NSError *methodError = nil;
   NSDictionary *result = [self vm_resultForMethod:request.method params:request.params error:&methodError];
   if (!result) {
@@ -485,16 +624,24 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
                                           code:code
                                        message:methodError.localizedDescription ?: @"method failed"
                                           data:nil];
-    return VMHTTPResponseData(200, payload);
+    return [self vm_httpResponseWithPayload:payload status:200 accept:accept extraHeaders:nil];
   }
+
   NSData *payload = [VMJSONRPC responseWithId:request.identifier result:result];
-  return VMHTTPResponseData(200, payload);
+  NSDictionary<NSString *, NSString *> *extraHeaders = nil;
+  if (isInitialize) {
+    extraHeaders = @{@"Mcp-Session-Id" : [NSUUID UUID].UUIDString};
+    [[VMDesktopLog shared] logChannel:@"MCP"
+                               format:@"initialize protocolVersion=%@",
+                                      result[@"protocolVersion"] ?: @"?"];
+  }
+  return [self vm_httpResponseWithPayload:payload status:200 accept:accept extraHeaders:extraHeaders];
 }
 
 - (NSDictionary *)vm_resultForMethod:(NSString *)method
                               params:(NSDictionary *)params
                                error:(NSError **)err {
-  if ([method isEqualToString:@"initialize"]) return [self vm_initializeResult];
+  if ([method isEqualToString:@"initialize"]) return [self vm_initializeResultForParams:params];
   if ([method isEqualToString:@"ping"]) return @{};
   if ([method isEqualToString:@"tools/list"]) return @{@"tools" : [self vm_toolDescriptors]};
   if ([method isEqualToString:@"tools/call"]) return [self vm_callToolResult:params];
@@ -508,15 +655,22 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   return nil;
 }
 
-- (NSDictionary *)vm_initializeResult {
+- (NSDictionary *)vm_initializeResultForParams:(NSDictionary *)params {
+  NSString *requested = params[@"protocolVersion"];
+  NSString *negotiated = kVMMCPProtocolVersion2024;
+  if ([requested isKindOfClass:[NSString class]] &&
+      ([requested isEqualToString:kVMMCPProtocolVersion2025] ||
+       [requested isEqualToString:kVMMCPProtocolVersion2024])) {
+    negotiated = requested;
+  }
   NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-  return @{@"protocolVersion" : kVMMCPProtocolVersion,
+  return @{@"protocolVersion" : negotiated,
            @"capabilities" : @{@"tools" : @{@"listChanged" : @NO}},
            @"serverInfo" : @{@"name" : @"VansonMod", @"version" : version ?: @"unknown"}};
 }
 
 - (NSArray<NSDictionary *> *)vm_toolDescriptors {
-  NSArray<NSDictionary *> *tools = [[VMToolRegistry shared] listTools];
+  NSArray<NSDictionary *> *tools = [[VMToolRegistry shared] listMCPTools];
   NSMutableArray<NSDictionary *> *out = [NSMutableArray arrayWithCapacity:tools.count];
   for (NSDictionary *tool in tools) {
     [out addObject:@{@"name" : tool[@"name"] ?: @"",
@@ -537,11 +691,31 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
     return [self vm_toolErrorResult:@"arguments must be an object"];
   }
 
+  NSDictionary *callArgs = arguments ?: @{};
+  NSTimeInterval start = [NSDate timeIntervalSinceReferenceDate];
   NSError *error = nil;
-  id value = [[VMToolRegistry shared] callTool:name args:arguments error:&error];
-  if (error) return [self vm_toolErrorResult:error.localizedDescription ?: @"tool call failed"];
+  id value = [[VMToolRegistry shared] callMCPTool:name args:callArgs error:&error];
+  double durationMs = ([NSDate timeIntervalSinceReferenceDate] - start) * 1000.0;
 
-  NSData *json = [NSJSONSerialization dataWithJSONObject:(value ?: @{}) options:0 error:NULL];
+  if (error) {
+    if (error.code == VMToolRegistryErrorWriteDisabled) {
+      [[VMDesktopLog shared] logChannel:@"MCP"
+                                 format:@"写操作被拦截 tool=%@ (%.1fms)", name, durationMs];
+    } else {
+      [[VMDesktopLog shared] logChannel:@"MCP"
+                                 format:@"工具调用失败 tool=%@ (%.1fms): %@",
+                                        name, durationMs, error.localizedDescription ?: @"error"];
+    }
+    return [self vm_toolErrorResult:error.localizedDescription ?: @"tool call failed"];
+  }
+
+  [[VMDesktopLog shared] logChannel:@"MCP"
+                             format:@"工具调用 tool=%@ 成功 (%.1fms)", name, durationMs];
+  id normalized = value ?: @{};
+  if (![NSJSONSerialization isValidJSONObject:normalized]) {
+    normalized = @{@"result" : [normalized description] ?: @""};
+  }
+  NSData *json = [NSJSONSerialization dataWithJSONObject:normalized options:0 error:NULL];
   NSString *text = json ? [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] : @"{}";
   return @{@"content" : @[ @{@"type" : @"text", @"text" : text ?: @"{}"} ],
            @"isError" : @NO};

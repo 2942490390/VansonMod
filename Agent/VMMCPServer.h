@@ -3,7 +3,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// Phase 3 · 进程内 MCP Streamable HTTP 传输（BSD socket 自实现，零三方依赖）。
-/// 仅绑定 127.0.0.1，仅支持 POST /mcp，响应为 application/json（不做 SSE 长连接）。
+/// 仅绑定 127.0.0.1，仅支持 POST /mcp；按 Accept 返回单 JSON 或 text/event-stream SSE；
+/// 协议版本兼容 2024-11-05 与 2025-06-18。
 @interface VMMCPServer : NSObject
 
 + (instancetype)shared;
@@ -16,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, getter=isRunning) BOOL running;
 @property (nonatomic, readonly) int port;
 @property (nonatomic, copy, readonly, nullable) NSString *lastError;
+@property (nonatomic, readonly) uint64_t requestCount;
 
 @end
 

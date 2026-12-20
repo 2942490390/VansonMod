@@ -8,6 +8,7 @@ static NSString *const kVMAgentLLMThinkingLevelKey = @"VMAgentLLMThinkingLevel";
 static NSString *const kVMAgentMCPEnabledKey = @"VMAgentMCPEnabled";
 static NSString *const kVMAgentMCPPortKey = @"VMAgentMCPPort";
 static NSString *const kVMAgentMCPPortMigratedKey = @"VMAgentMCPPortMigrated52737";
+static NSString *const kVMAgentMCPAllowWriteKey = @"VMAgentMCPAllowWrite";
 static NSString *const kVMAgentCEEnabledKey = @"VMAgentCEEnabled";
 static NSString *const kVMAgentCEPortKey = @"VMAgentCEPort";
 static NSString *const kVMAgentCEAllowRemoteWriteKey = @"VMAgentCEAllowRemoteWrite";
@@ -97,6 +98,14 @@ static const int kVMAgentDefaultCEPort = 52736;
   NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
   [defaults setInteger:mcpPort forKey:kVMAgentMCPPortKey];
   [defaults setBool:YES forKey:kVMAgentMCPPortMigratedKey];
+}
+
+- (BOOL)mcpAllowWrite {
+  return [[NSUserDefaults standardUserDefaults] boolForKey:kVMAgentMCPAllowWriteKey];
+}
+
+- (void)setMcpAllowWrite:(BOOL)mcpAllowWrite {
+  [[NSUserDefaults standardUserDefaults] setBool:mcpAllowWrite forKey:kVMAgentMCPAllowWriteKey];
 }
 
 #pragma mark - CE 配置

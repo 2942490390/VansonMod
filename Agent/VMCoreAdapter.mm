@@ -3,6 +3,7 @@
 #import "../include/VMMemoryEngine.h"
 #import "../include/VMPointerChain.h"
 #import "../src/core/VMDebugEngine.h"
+#import "../src/utils/managers/VMScriptManager.h"
 #include "../src/core/SystemCore.hpp"
 
 #include <dispatch/dispatch.h>
@@ -13,6 +14,7 @@ static char kVMCoreAdapterQueueKey;
 
 static const NSTimeInterval kVMSearchTimeout = 30.0;
 static const NSTimeInterval kVMChainTimeout = 120.0;
+static const NSTimeInterval kVMScriptTimeout = 30.0;
 static const NSUInteger kVMReadStringMaxBytes = 512;
 static const NSUInteger kVMSearchPageDefault = 50;
 static const NSUInteger kVMSearchPageCap = 500;
@@ -883,6 +885,189 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
            @"lines" : mapped};
 }
 
+#pragma mark - RVA 辅助 / 脚本
+
+- (NSDictionary *)disasmRVAWithModule:(NSString *)module
+                               offset:(uint64_t)offset
+                                count:(int)count
+                                error:(NSError **)err {
+  NSString *moduleName = [module stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (moduleName.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"module name is required");
+    return nil;
+  }
+  NSUInteger total = count <= 0 ? 8 : MIN((NSUInteger)count, kVMDisasmCap);
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    uint64_t base = [engine findModuleBaseAddress:moduleName];
+    if (base == 0) {
+      [engine loadRemoteModules];
+      base = [engine findModuleBaseAddress:moduleName];
+    }
+    if (base == 0) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotFound,
+                               [NSString stringWithFormat:@"module not found: %@", moduleName]);
+      return;
+    }
+    uint64_t pc = base + offset;
+    NSDictionary *disasm = [self vm_disassembleAt:pc total:total error:&failure];
+    if (!disasm) return;
+    NSMutableDictionary *out = [disasm mutableCopy];
+    out[@"rva_module"] = moduleName;
+    out[@"rva_offset"] = VMHexString(offset);
+    out[@"rva_address"] = VMHexString(pc);
+    result = out;
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)readRVAWithModule:(NSString *)module
+                             offset:(uint64_t)offset
+                             length:(int)length
+                              error:(NSError **)err {
+  NSString *moduleName = [module stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (moduleName.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"module name is required");
+    return nil;
+  }
+  if (length <= 0 || length > 4096) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"length must be 1..4096");
+    return nil;
+  }
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    NSString *offsetHex = [NSString stringWithFormat:@"%llx", (unsigned long long)offset];
+    NSString *hex = [[VMScriptManager shared] readRVA:moduleName offset:offsetHex length:length];
+    if (hex.length == 0) {
+      failure = VMAdapterError(VMCoreAdapterErrorEngineFailure,
+                               [NSString stringWithFormat:@"RVA read failed: %@+0x%@", moduleName, offsetHex]);
+      return;
+    }
+    result = @{@"module" : moduleName,
+               @"offset" : VMHexString(offset),
+               @"length" : @(length),
+               @"hex" : hex ?: @""};
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)patchRVAWithModule:(NSString *)module
+                              offset:(uint64_t)offset
+                            patchHex:(NSString *)patchHex
+                              error:(NSError **)err {
+  NSString *moduleName = [module stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (moduleName.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"module name is required");
+    return nil;
+  }
+  NSString *cleanHex = [(patchHex ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (cleanHex.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"patchHex is required");
+    return nil;
+  }
+  if (![[VMMemoryEngine shared] isDeviceJailbroken]) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorUnsupported,
+                                   @"RVA patch is unavailable in current environment (requires jailbreak)");
+    return nil;
+  }
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    NSString *offsetHex = [NSString stringWithFormat:@"%llx", (unsigned long long)offset];
+    BOOL ok = [[VMScriptManager shared] patchRVA:moduleName offset:offsetHex patchHex:cleanHex];
+    if (!ok) {
+      failure = VMAdapterError(VMCoreAdapterErrorEngineFailure,
+                               [NSString stringWithFormat:@"RVA patch failed: %@+0x%@", moduleName, offsetHex]);
+      return;
+    }
+    result = @{@"module" : moduleName,
+               @"offset" : VMHexString(offset),
+               @"patch_hex" : cleanHex,
+               @"ok" : @YES};
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)symbolicateAddress:(uint64_t)addr error:(NSError **)err {
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    NSString *symbol = [engine symbolicateAddress:addr];
+    if (symbol.length == 0) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotFound,
+                               [NSString stringWithFormat:@"no module for %@", VMHexString(addr)]);
+      return;
+    }
+    result = @{@"address" : VMHexString(addr), @"symbol" : symbol ?: @""};
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)moduleForAddress:(uint64_t)addr error:(NSError **)err {
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    VMModuleMatch *match = [engine findModuleForAddress:addr];
+    if (!match) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotFound,
+                               [NSString stringWithFormat:@"no module for %@", VMHexString(addr)]);
+      return;
+    }
+    result = @{@"address" : VMHexString(addr),
+               @"module" : match.moduleName ?: @"",
+               @"base" : VMHexString(match.baseAddr),
+               @"offset" : VMHexString(match.offset)};
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
+}
+
 #pragma mark - 硬件断点
 
 - (NSDictionary *)setWatchpointAt:(uint64_t)addr mode:(NSString *)mode error:(NSError **)err {
@@ -1200,6 +1385,28 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
   return result;
 }
 
-
+- (NSDictionary *)executeScript:(NSString *)script error:(NSError **)err {
+  if (script.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"script is empty");
+    return nil;
+  }
+  if (![[VMMemoryEngine shared] isDeviceJailbroken]) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorUnsupported,
+                                   @"script execution is unavailable in current environment (requires jailbreak)");
+    return nil;
+  }
+  __block NSString *output = nil;
+  dispatch_semaphore_t sema = dispatch_semaphore_create(0);
+  [[VMScriptManager shared] runScript:script completion:^(NSString *log) {
+    output = [log copy];
+    dispatch_semaphore_signal(sema);
+  }];
+  if (!VMWaitOnSemaphore(sema, kVMScriptTimeout)) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorTimeout, @"script execution timed out");
+    return nil;
+  }
+  NSString *text = output ?: @"";
+  return @{@"log" : text, @"length" : @(text.length)};
+}
 
 @end

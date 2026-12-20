@@ -13,6 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *llmThinkingLevel; // 仅存储，Phase 8 不发送
 @property (nonatomic, assign) BOOL mcpEnabled;          // 默认 NO
 @property (nonatomic, assign) int mcpPort;              // 默认 52737（旧值 8765 一次性迁移）
+@property (nonatomic, assign) BOOL mcpAllowWrite;       // 允许 MCP 写入与断点，默认 NO
 
 @property (nonatomic, assign) BOOL ceEnabled;           // 默认 NO
 @property (nonatomic, assign) int cePort;               // 默认 52736
