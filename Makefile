@@ -113,6 +113,7 @@ VansonMod_FILES = \
 	Agent/VMAuditLog.mm \
 	Agent/VMKeychainHelper.mm \
 	Agent/VMAgentSettings.mm \
+	Agent/VMAgentConfigExporter.mm \
 	Agent/VMDesktopLog.mm \
 	Agent/CE/VMCESHandleTable.mm \
 	Agent/CE/VMCEServerAdapter.mm \
