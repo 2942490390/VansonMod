@@ -18,6 +18,7 @@
 #import "Reflection/VMObjCRuntime.h"
 #import "Reflection/VMSwiftMetadata.h"
 #import "Reflection/VMIL2CPPRuntime.h"
+#import "Reflection/VMUERuntime.h"
 #import "Script/VMJSScriptRunner.h"
 #include "../core/SystemCore.hpp"
 
@@ -166,6 +167,24 @@ static NSError *VMAdapterErrorFromIL2CPP(NSError *error) {
       break;
   }
   return VMAdapterError(code, error.localizedDescription ?: @"il2cpp metadata error");
+}
+
+/// 将 UE GObjects 解析错误映射到适配器统一错误域。
+static NSError *VMAdapterErrorFromUERuntime(NSError *error) {
+  if (!error) return VMAdapterError(VMCoreAdapterErrorEngineFailure, @"ue runtime operation failed");
+  if (![error.domain isEqualToString:VMUERuntimeErrorDomain]) return error;
+  VMCoreAdapterErrorCode code = VMCoreAdapterErrorEngineFailure;
+  switch ((VMUERuntimeErrorCode)error.code) {
+    case VMUERuntimeErrorNotAttached: code = VMCoreAdapterErrorNotAttached; break;
+    case VMUERuntimeErrorInvalidArgument: code = VMCoreAdapterErrorInvalidArgument; break;
+    case VMUERuntimeErrorNotFound: code = VMCoreAdapterErrorNotFound; break;
+    case VMUERuntimeErrorUnsupported: code = VMCoreAdapterErrorUnsupported; break;
+    case VMUERuntimeErrorEngineFailure:
+    default:
+      code = VMCoreAdapterErrorEngineFailure;
+      break;
+  }
+  return VMAdapterError(code, error.localizedDescription ?: @"ue runtime error");
 }
 
 /// 将受控 JS 执行器错误映射到适配器统一错误域。
@@ -2569,6 +2588,40 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
                                                     error:&il2cppError];
   if (!result) {
     if (err) *err = VMAdapterErrorFromIL2CPP(il2cppError);
+    return nil;
+  }
+  return result;
+}
+
+#pragma mark - P11 批次 7：UE GObjects
+
+- (NSDictionary *)ueSearchObjectsWithKeyword:(NSString *)keyword
+                                 classFilter:(nullable NSString *)classFilter
+                                       limit:(NSUInteger)limit
+                                       error:(NSError **)err {
+  NSError *ueError = nil;
+  NSDictionary *result = [VMUERuntime searchObjectsWithKeyword:keyword
+                                                   classFilter:classFilter
+                                                         limit:limit
+                                                         error:&ueError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromUERuntime(ueError);
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)ueInspectClassNamed:(NSString *)className
+                        findInstances:(BOOL)findInstances
+                        maxInstances:(NSUInteger)maxInstances
+                               error:(NSError **)err {
+  NSError *ueError = nil;
+  NSDictionary *result = [VMUERuntime inspectClassNamed:className
+                                         findInstances:findInstances
+                                         maxInstances:maxInstances
+                                                error:&ueError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromUERuntime(ueError);
     return nil;
   }
   return result;

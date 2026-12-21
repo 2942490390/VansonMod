@@ -341,6 +341,20 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
                                      maxInstances:(NSUInteger)maxInstances
                                             error:(NSError **)err;
 
+#pragma mark - P11 批次 7：UE GObjects
+
+/// 搜索 Unreal Engine GObjects 对象（非 UE 目标直接 Unsupported，不进行 GObjects 探测）。
+- (nullable NSDictionary *)ueSearchObjectsWithKeyword:(NSString *)keyword
+                                          classFilter:(nullable NSString *)classFilter
+                                                limit:(NSUInteger)limit
+                                                error:(NSError **)err;
+
+/// 检视 UE UClass（属性/函数不可校验时 partial+空数组+note；findInstances 基于已校验 GObjects 有界枚举）。
+- (nullable NSDictionary *)ueInspectClassNamed:(NSString *)className
+                                 findInstances:(BOOL)findInstances
+                                 maxInstances:(NSUInteger)maxInstances
+                                        error:(NSError **)err;
+
 @end
 
 NS_ASSUME_NONNULL_END
