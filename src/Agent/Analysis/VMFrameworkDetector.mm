@@ -42,7 +42,12 @@ static NSDictionary *VMFWMakeEntry(NSString *identifier,
 + (nullable NSDictionary *)detectWithError:(NSError **)err {
   VMCoreAdapter *adapter = [VMCoreAdapter shared];
   NSDictionary *snapshot = [adapter listModulesWithError:err];
-  if (!snapshot) return nil;
+  if (!snapshot) {
+    if (err && *err == nil) {
+      *err = VMFWError(VMFrameworkDetectorErrorEngineFailure, @"failed to list modules");
+    }
+    return nil;
+  }
   NSArray<NSDictionary *> *rawModules = [snapshot[@"modules"] isKindOfClass:[NSArray class]] ? snapshot[@"modules"] : @[];
   NSDictionary *context = [adapter processContextWithError:NULL];
 
