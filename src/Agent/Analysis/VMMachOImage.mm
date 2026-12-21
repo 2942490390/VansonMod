@@ -67,7 +67,7 @@ static BOOL VMMachOIsARM64Prologue(uint32_t insn) {
 @property (nonatomic, assign, readwrite) BOOL hasFunctionStarts;
 @property (nonatomic, assign, readwrite) uint64_t functionStartsAddress;
 @property (nonatomic, assign, readwrite) uint32_t functionStartsSize;
-@property (nonatomic, copy, readwrite) NSArray<NSDictionary *> *sections;
+@property (nonatomic, strong, readwrite) NSArray<NSDictionary *> *sections;
 @property (nonatomic, strong) NSArray<NSDictionary *> *segments;
 @property (nonatomic, assign) uint64_t slide;
 - (BOOL)vm_loadMetadataWithAdapter:(VMCoreAdapter *)adapter error:(NSError **)err;
