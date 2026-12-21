@@ -80,6 +80,30 @@ static VMToolGuard VMAddressGuard(void) {
   } copy];
 }
 
+/// 通用 u64 参数解析：支持 NSNumber、十进制、0x/裸十六进制（含 a-f 时）。
+static BOOL VMParseU64Value(id raw, uint64_t *out) {
+  if ([raw isKindOfClass:[NSNumber class]]) {
+    if (out) *out = [(NSNumber *)raw unsignedLongLongValue];
+    return YES;
+  }
+  if (![raw isKindOfClass:[NSString class]]) return NO;
+  NSString *text = [(NSString *)raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (text.length == 0) return NO;
+  NSString *lower = text.lowercaseString;
+  int base = 10;
+  if ([lower hasPrefix:@"0x"]) {
+    base = 0;
+  } else if ([lower rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"abcdef"]].location != NSNotFound) {
+    base = 16;
+  }
+  const char *cstr = text.UTF8String;
+  char *end = NULL;
+  unsigned long long value = strtoull(cstr, &end, base);
+  if (end == cstr || (end && *end != '\0')) return NO;
+  if (out) *out = (uint64_t)value;
+  return YES;
+}
+
 /// RVA 偏移按十六进制解析（支持 `0x` 前缀或裸十六进制）。
 static BOOL VMParseHexOffsetValue(id raw, uint64_t *out) {
   if ([raw isKindOfClass:[NSNumber class]]) {
