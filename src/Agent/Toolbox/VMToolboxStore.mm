@@ -835,6 +835,73 @@ static BOOL VMTBIsJailbroken(void) {
   return result;
 }
 
++ (nullable NSDictionary *)loadScriptMatchingNote:(NSString *)matchNote error:(NSError **)err {
+  NSString *trimMatch = VMTBTrim(matchNote);
+  if (trimMatch.length == 0) {
+    if (err) *err = VMTBError(VMToolboxErrorInvalidArgument, @"match_note is required");
+    return nil;
+  }
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  VMTBRunOnMain(^{
+    NSString *bid = nil;
+    if (!VMTBRequireCurrentBundle(&bid, &failure)) return;
+    NSString *dir = VMTBScriptDirectoryForBundle(bid, NO);
+    NSArray<NSString *> *files = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil];
+    NSMutableArray<NSString *> *scriptFiles = [NSMutableArray array];
+    for (NSString *fileName in files) {
+      if ([fileName.lowercaseString hasSuffix:@".vmsc"]) [scriptFiles addObject:fileName];
+    }
+    [scriptFiles sortUsingSelector:@selector(compare:)];
+    NSMutableArray<NSDictionary *> *candidates = [NSMutableArray array];
+    NSUInteger scannedModels = 0;
+    for (NSString *fileName in scriptFiles) {
+      if (scannedModels >= kVMToolboxMaxScriptScan) break;
+      NSString *path = [dir stringByAppendingPathComponent:fileName];
+      NSArray<VMScriptModel *> *models = VMTBReadScriptModelsFromFile(path, fileName, bid);
+      for (VMScriptModel *model in models) {
+        scannedModels++;
+        if (scannedModels > kVMToolboxMaxScriptScan) break;
+        NSString *note = model.note ?: @"";
+        if ([note rangeOfString:trimMatch options:NSCaseInsensitiveSearch].location == NSNotFound) continue;
+        [candidates addObject:@{
+          @"id" : fileName ?: @"",
+          @"fileName" : fileName ?: @"",
+          @"note" : note,
+          @"code" : model.scriptContent ?: @"",
+        }];
+      }
+    }
+    if (candidates.count == 0) {
+      failure = VMTBError(VMToolboxErrorNotFound,
+                          [NSString stringWithFormat:@"script not found for match_note '%@'", trimMatch]);
+      return;
+    }
+    if (candidates.count > 1) {
+      NSMutableArray<NSString *> *descriptions = [NSMutableArray array];
+      NSUInteger limit = MIN((NSUInteger)8, candidates.count);
+      for (NSUInteger i = 0; i < limit; i++) {
+        NSDictionary *candidate = candidates[i];
+        [descriptions addObject:[NSString stringWithFormat:@"%@ [%@]",
+                                                           candidate[@"id"] ?: @"?",
+                                                           candidate[@"note"] ?: @""]];
+      }
+      failure = VMTBError(VMToolboxErrorAmbiguous,
+                          [NSString stringWithFormat:@"ambiguous script match: %lu candidates (%@%@); pass a more specific match_note",
+                                                     (unsigned long)candidates.count,
+                                                     [descriptions componentsJoinedByString:@", "],
+                                                     candidates.count > limit ? @", ..." : @""]);
+      return;
+    }
+    result = [candidates.firstObject copy];
+  });
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
+}
+
 #pragma mark - manage_toolbox_item
 
 + (nullable NSDictionary *)manageToolboxItemWithAction:(NSString *)action

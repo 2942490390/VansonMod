@@ -123,6 +123,9 @@ VansonMod_FILES = \
 	src/Agent/Analysis/VMFrameworkDetector.mm \
 	src/Agent/Toolbox/VMToolboxStore.mm \
 	src/Agent/Toolbox/VMToolboxManager.mm \
+	src/Agent/Reflection/VMBundleScriptScanner.mm \
+	src/Agent/Reflection/VMObjCRuntime.mm \
+	src/Agent/Script/VMJSScriptRunner.mm \
 	src/Agent/CE/VMCESHandleTable.mm \
 	src/Agent/CE/VMCEServerAdapter.mm \
 	src/Agent/CE/VMCEServer.mm \

@@ -49,6 +49,10 @@ typedef NS_ENUM(NSInteger, VMToolboxErrorCode) {
                                          note:(NSString *)note
                                         error:(NSError **)err;
 
+/// 按 match_note（大小写不敏感子串匹配脚本 note）解析当前目标 bundle 的 Toolbox 脚本。
+/// 0 项返回 NotFound；多项返回 Ambiguous 并在消息中列出候选；成功返回 `{id, fileName, note, code}`。
++ (nullable NSDictionary *)loadScriptMatchingNote:(NSString *)matchNote error:(NSError **)err;
+
 /// action: delete|update|toggle|apply|restore
 /// category: lock|rva|pointer|signature|script|dylib
 + (nullable NSDictionary *)manageToolboxItemWithAction:(NSString *)action

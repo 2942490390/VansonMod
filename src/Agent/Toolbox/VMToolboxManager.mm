@@ -62,6 +62,10 @@
   return [VMToolboxStore saveScriptWithCode:code note:note error:err];
 }
 
++ (nullable NSDictionary *)loadScriptMatchingNote:(NSString *)matchNote error:(NSError **)err {
+  return [VMToolboxStore loadScriptMatchingNote:matchNote error:err];
+}
+
 + (nullable NSDictionary *)manageToolboxItemWithAction:(NSString *)action
                                               category:(NSString *)category
                                              matchNote:(nullable NSString *)matchNote

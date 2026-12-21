@@ -14,9 +14,16 @@
 #import "Analysis/VMFrameworkDetector.h"
 #import "Toolbox/VMToolboxManager.h"
 #import "Toolbox/VMToolboxStore.h"
+#import "Reflection/VMBundleScriptScanner.h"
+#import "Reflection/VMObjCRuntime.h"
+#import "Script/VMJSScriptRunner.h"
 #include "../core/SystemCore.hpp"
 
 #include <dispatch/dispatch.h>
+
+extern "C" {
+int proc_pidpath(int pid, void *buffer, uint32_t buffersize);
+}
 
 NSString *const VMCoreAdapterErrorDomain = @"com.vanson.mod.agent.coreadapter";
 
@@ -85,6 +92,63 @@ static NSError *VMAdapterErrorFromToolbox(NSError *error) {
       break;
   }
   return VMAdapterError(code, error.localizedDescription ?: @"toolbox error");
+}
+
+/// 将 bundle 脚本扫描错误映射到适配器统一错误域。
+static NSError *VMAdapterErrorFromBundleScanner(NSError *error) {
+  if (!error) return VMAdapterError(VMCoreAdapterErrorEngineFailure, @"bundle script scan failed");
+  if (![error.domain isEqualToString:VMBundleScriptScannerErrorDomain]) return error;
+  VMCoreAdapterErrorCode code = VMCoreAdapterErrorEngineFailure;
+  switch ((VMBundleScriptScannerErrorCode)error.code) {
+    case VMBundleScriptScannerErrorNotAttached: code = VMCoreAdapterErrorNotAttached; break;
+    case VMBundleScriptScannerErrorInvalidArgument: code = VMCoreAdapterErrorInvalidArgument; break;
+    case VMBundleScriptScannerErrorNotFound: code = VMCoreAdapterErrorNotFound; break;
+    case VMBundleScriptScannerErrorAccessDenied:
+    case VMBundleScriptScannerErrorEngineFailure:
+    default:
+      code = VMCoreAdapterErrorEngineFailure;
+      break;
+  }
+  return VMAdapterError(code, error.localizedDescription ?: @"bundle script scan error");
+}
+
+/// 将 ObjC 运行时解析错误映射到适配器统一错误域。
+static NSError *VMAdapterErrorFromObjCRuntime(NSError *error) {
+  if (!error) return VMAdapterError(VMCoreAdapterErrorEngineFailure, @"objc runtime operation failed");
+  if (![error.domain isEqualToString:VMObjCRuntimeErrorDomain]) return error;
+  VMCoreAdapterErrorCode code = VMCoreAdapterErrorEngineFailure;
+  switch ((VMObjCRuntimeErrorCode)error.code) {
+    case VMObjCRuntimeErrorNotAttached: code = VMCoreAdapterErrorNotAttached; break;
+    case VMObjCRuntimeErrorInvalidArgument: code = VMCoreAdapterErrorInvalidArgument; break;
+    case VMObjCRuntimeErrorNotFound: code = VMCoreAdapterErrorNotFound; break;
+    case VMObjCRuntimeErrorUnsupported: code = VMCoreAdapterErrorUnsupported; break;
+    case VMObjCRuntimeErrorEngineFailure:
+    default:
+      code = VMCoreAdapterErrorEngineFailure;
+      break;
+  }
+  return VMAdapterError(code, error.localizedDescription ?: @"objc runtime error");
+}
+
+/// 将受控 JS 执行器错误映射到适配器统一错误域。
+static NSError *VMAdapterErrorFromScriptRunner(NSError *error) {
+  if (!error) return VMAdapterError(VMCoreAdapterErrorEngineFailure, @"script execution failed");
+  if (![error.domain isEqualToString:VMJSScriptRunnerErrorDomain]) return error;
+  VMCoreAdapterErrorCode code = VMCoreAdapterErrorEngineFailure;
+  switch ((VMJSScriptRunnerErrorCode)error.code) {
+    case VMJSScriptRunnerErrorInvalidArgument: code = VMCoreAdapterErrorInvalidArgument; break;
+    case VMJSScriptRunnerErrorUnsupported: code = VMCoreAdapterErrorUnsupported; break;
+    case VMJSScriptRunnerErrorTimeout: code = VMCoreAdapterErrorTimeout; break;
+    case VMJSScriptRunnerErrorNotFound: code = VMCoreAdapterErrorNotFound; break;
+    case VMJSScriptRunnerErrorAmbiguous: code = VMCoreAdapterErrorInvalidArgument; break;
+    case VMJSScriptRunnerErrorStuck: code = VMCoreAdapterErrorStuck; break;
+    case VMJSScriptRunnerErrorAlreadyRunning:
+    case VMJSScriptRunnerErrorEngineFailure:
+    default:
+      code = VMCoreAdapterErrorEngineFailure;
+      break;
+  }
+  return VMAdapterError(code, error.localizedDescription ?: @"script runner error");
 }
 
 static NSString *VMHexString(uint64_t value) {
@@ -2247,6 +2311,160 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
                                                                 error:&toolboxError];
   if (!result) {
     if (err) *err = VMAdapterErrorFromToolbox(toolboxError);
+    return nil;
+  }
+  return result;
+}
+
+#pragma mark - P11 批次 4：bundle 脚本 / ObjC 运行时 / 受控脚本执行
+
+- (NSString *)targetExecutablePathWithError:(NSError **)err {
+  __block NSString *path = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL || engine.targetPid <= 0) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    char buffer[4096];
+    memset(buffer, 0, sizeof(buffer));
+    int length = proc_pidpath(engine.targetPid, buffer, (uint32_t)sizeof(buffer));
+    if (length <= 0) {
+      failure = VMAdapterError(VMCoreAdapterErrorEngineFailure,
+                               [NSString stringWithFormat:@"proc_pidpath failed for pid %d", (int)engine.targetPid]);
+      return;
+    }
+    NSString *resolved = [NSString stringWithUTF8String:buffer];
+    if (resolved.length == 0) {
+      failure = VMAdapterError(VMCoreAdapterErrorEngineFailure, @"executable path is empty");
+      return;
+    }
+    path = resolved;
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return path;
+}
+
+- (mach_port_t)targetTaskPort {
+  __block mach_port_t task = MACH_PORT_NULL;
+  [self vm_sync:^{
+    task = [VMMemoryEngine shared].targetTask;
+  }];
+  return task;
+}
+
+- (NSDictionary *)searchBundleScriptsWithKeyword:(NSString *)keyword
+                                       extension:(nullable NSString *)extension
+                                           limit:(NSUInteger)limit
+                                           error:(NSError **)err {
+  NSError *scanError = nil;
+  NSDictionary *result = [VMBundleScriptScanner searchBundleScriptsWithKeyword:keyword
+                                                                     extension:extension
+                                                                         limit:limit
+                                                                         error:&scanError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromBundleScanner(scanError);
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)objcSearchClassesWithKeyword:(NSString *)keyword
+                                    moduleName:(nullable NSString *)moduleName
+                                         limit:(NSUInteger)limit
+                                         error:(NSError **)err {
+  NSError *objcError = nil;
+  NSDictionary *result = [VMObjCRuntime searchClassesWithKeyword:keyword
+                                                     moduleName:moduleName
+                                                          limit:limit
+                                                          error:&objcError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromObjCRuntime(objcError);
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)objcInspectClassNamed:(NSString *)className
+                             moduleName:(nullable NSString *)moduleName
+                          findInstances:(BOOL)findInstances
+                          maxInstances:(NSUInteger)maxInstances
+                                  error:(NSError **)err {
+  NSError *objcError = nil;
+  NSDictionary *result = [VMObjCRuntime inspectClassNamed:className
+                                              moduleName:moduleName
+                                           findInstances:findInstances
+                                           maxInstances:maxInstances
+                                                   error:&objcError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromObjCRuntime(objcError);
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)runScriptWithCode:(nullable NSString *)code
+                          matchNote:(nullable NSString *)matchNote
+                              error:(NSError **)err {
+  NSString *rawCode = [code isKindOfClass:[NSString class]] ? code : @"";
+  NSString *codeCheck = [rawCode stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  NSString *trimmedNote = [matchNote isKindOfClass:[NSString class]]
+                              ? [matchNote stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+                              : @"";
+  if (codeCheck.length == 0 && trimmedNote.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"either 'code' or 'match_note' is required");
+    return nil;
+  }
+
+  NSString *source = codeCheck.length > 0 ? rawCode : @"";
+  NSDictionary *resolved = nil;
+  if (source.length == 0) {
+    NSError *toolboxError = nil;
+    resolved = [VMToolboxManager loadScriptMatchingNote:trimmedNote error:&toolboxError];
+    if (!resolved) {
+      if (err) {
+        if (toolboxError && [toolboxError.domain isEqualToString:VMToolboxErrorDomain] &&
+            toolboxError.code == VMToolboxErrorAmbiguous) {
+          *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument,
+                                toolboxError.localizedDescription ?: @"ambiguous script match");
+        } else {
+          *err = VMAdapterErrorFromToolbox(toolboxError);
+        }
+      }
+      return nil;
+    }
+    NSString *scriptCode = [resolved[@"code"] isKindOfClass:[NSString class]] ? resolved[@"code"] : @"";
+    if (scriptCode.length == 0) {
+      if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"matched toolbox script is empty");
+      return nil;
+    }
+    source = scriptCode;
+  }
+
+  NSError *runError = nil;
+  NSDictionary *result = [VMJSScriptRunner runScript:source maxDuration:kVMScriptTimeout error:&runError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromScriptRunner(runError);
+    return nil;
+  }
+  if (resolved) {
+    NSMutableDictionary *out = [result mutableCopy];
+    out[@"script_id"] = resolved[@"id"] ?: @"";
+    out[@"script_note"] = resolved[@"note"] ?: @"";
+    result = [out copy];
+  }
+  return result;
+}
+
+- (NSDictionary *)stopRunningScriptWithError:(NSError **)err {
+  NSError *stopError = nil;
+  NSDictionary *result = [VMJSScriptRunner stopRunningScriptWithError:&stopError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromScriptRunner(stopError);
     return nil;
   }
   return result;

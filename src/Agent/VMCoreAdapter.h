@@ -14,6 +14,7 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
   VMCoreAdapterErrorTimeout = 4,          // 异步搜索或指针链超时
   VMCoreAdapterErrorUnsupported = 5,      // 现有引擎无此能力（如 ne/ge/le、hex 搜索）
   VMCoreAdapterErrorNotFound = 6,         // 目标槽位/地址不存在
+  VMCoreAdapterErrorStuck = 7,            // 受控脚本线程在取消宽限后仍未退出（stuck，需等旧线程结束或重启 App）
 };
 
 /// 现有引擎的统一包装层：参数提取 -> 调 VMMemoryEngine / VMDebugEngine -> 格式化 NSDictionary。
@@ -277,6 +278,41 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
                                                  value:(nullable NSString *)value
                                                enabled:(nullable NSNumber *)enabled
                                                  error:(NSError **)err;
+
+#pragma mark - P11 批次 4：bundle 脚本 / ObjC 运行时 / 受控脚本执行
+
+/// 目标进程可执行文件路径（proc_pidpath）；未附加返回 NotAttached。
+- (nullable NSString *)targetExecutablePathWithError:(NSError **)err;
+
+/// 当前附加目标 task port（只读；未附加返回 MACH_PORT_NULL）。
+- (mach_port_t)targetTaskPort;
+
+/// 扫描目标 App bundle 内嵌文本脚本（只读、有界：深度/文件数/单文件大小/总读取量/返回数量）。
+- (nullable NSDictionary *)searchBundleScriptsWithKeyword:(NSString *)keyword
+                                                extension:(nullable NSString *)extension
+                                                    limit:(NSUInteger)limit
+                                                    error:(NSError **)err;
+
+/// 远端 Objective-C 类搜索（只读解析 __objc_classlist；moduleName 为空时扫描 app 作用域模块）。
+- (nullable NSDictionary *)objcSearchClassesWithKeyword:(NSString *)keyword
+                                             moduleName:(nullable NSString *)moduleName
+                                                  limit:(NSUInteger)limit
+                                                  error:(NSError **)err;
+
+/// 远端 Objective-C 类检视（方法/协议/ivar；findInstances=YES 时有界扫描可写内存中的实例）。
+- (nullable NSDictionary *)objcInspectClassNamed:(NSString *)className
+                                      moduleName:(nullable NSString *)moduleName
+                                   findInstances:(BOOL)findInstances
+                                   maxInstances:(NSUInteger)maxInstances
+                                           error:(NSError **)err;
+
+/// 受控执行 JS 脚本（code 为空时按 match_note 解析 Toolbox 脚本；非越狱 Unsupported；协作式取消 + 最长 30s 上限）。
+- (nullable NSDictionary *)runScriptWithCode:(nullable NSString *)code
+                                   matchNote:(nullable NSString *)matchNote
+                                       error:(NSError **)err;
+
+/// 请求停止当前受控脚本（非越狱 Unsupported；越狱无运行脚本返回 stopped=NO / was_running=NO）。
+- (nullable NSDictionary *)stopRunningScriptWithError:(NSError **)err;
 
 @end
 

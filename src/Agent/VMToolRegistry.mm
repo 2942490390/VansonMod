@@ -2252,8 +2252,14 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:VMRequiredStringGuard(@"keyword")
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"objc_search_classes");
-                return nil;
+                NSString *keyword = VMTrimmedString(args[@"keyword"]) ?: @"";
+                NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                NSInteger limit = VMExplicitInteger(args, @"limit", 50);
+                if (limit < 1) limit = 50;
+                return [[VMCoreAdapter shared] objcSearchClassesWithKeyword:keyword
+                                                                 moduleName:moduleName.length > 0 ? moduleName : nil
+                                                                      limit:(NSUInteger)limit
+                                                                      error:err];
               }];
 
   [self vm_addProTool:@"objc_inspect_class"
@@ -2268,8 +2274,16 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:VMRequiredStringGuard(@"className")
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"objc_inspect_class");
-                return nil;
+                NSString *className = VMTrimmedString(args[@"className"]) ?: @"";
+                NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                BOOL findInstances = VMExplicitBool(args, @"findInstances", NO);
+                NSInteger maxInstances = VMExplicitInteger(args, @"maxInstances", 20);
+                if (maxInstances < 1) maxInstances = 20;
+                return [[VMCoreAdapter shared] objcInspectClassNamed:className
+                                                          moduleName:moduleName.length > 0 ? moduleName : nil
+                                                       findInstances:findInstances
+                                                       maxInstances:(NSUInteger)maxInstances
+                                                               error:err];
               }];
 
   [self vm_addProTool:@"swift_search_types"
@@ -2342,8 +2356,14 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:VMRequiredStringGuard(@"keyword")
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"search_bundle_scripts");
-                return nil;
+                NSString *keyword = VMTrimmedString(args[@"keyword"]) ?: @"";
+                NSString *extension = VMTrimmedString(args[@"extension"]);
+                NSInteger limit = VMExplicitInteger(args, @"limit", 50);
+                if (limit < 1) limit = 50;
+                return [[VMCoreAdapter shared] searchBundleScriptsWithKeyword:keyword
+                                                                    extension:extension.length > 0 ? extension : nil
+                                                                        limit:(NSUInteger)limit
+                                                                        error:err];
               }];
 }
 
@@ -2451,8 +2471,18 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
                   if (err) *err = VMUnsupportedError(@"run_script is unavailable in current environment (requires jailbreak)");
                   return nil;
                 }
-                if (err) *err = VMNotImplementedError(@"run_script");
-                return nil;
+                id rawCode = args[@"code"];
+                NSString *code = [rawCode isKindOfClass:[NSString class]] ? (NSString *)rawCode : nil;
+                NSString *matchNote = VMTrimmedString(args[@"match_note"]);
+                NSDictionary *result = [[VMCoreAdapter shared] runScriptWithCode:code
+                                                                       matchNote:matchNote.length > 0 ? matchNote : nil
+                                                                           error:err];
+                if (!result) return nil;
+                NSString *reason = VMTrimmedString(args[@"reason"]);
+                if (reason.length == 0) return result;
+                NSMutableDictionary *out = [result mutableCopy];
+                out[@"reason"] = reason;
+                return [out copy];
               }];
 
   [self vm_addProTool:@"stop_running_script"
@@ -2461,8 +2491,11 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(NO, NO, YES, NO)
                 guard:nil
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"stop_running_script");
-                return nil;
+                if (![self vm_isJailbroken]) {
+                  if (err) *err = VMUnsupportedError(@"stop_running_script is unavailable in current environment (requires jailbreak)");
+                  return nil;
+                }
+                return [[VMCoreAdapter shared] stopRunningScriptWithError:err];
               }];
 }
 
@@ -2732,6 +2765,10 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
   // Pro 原始字节/结构视图直接返回完整内容，避免外部 MCP 客户端拿到无法取回的 report handle。
   if ([name isEqualToString:@"read_memory_hex"] || [name isEqualToString:@"dissect_struct"]) return result;
   if ([name isEqualToString:@"list_toolbox_items"]) return result;
+  if ([name isEqualToString:@"objc_search_classes"] || [name isEqualToString:@"objc_inspect_class"] ||
+      [name isEqualToString:@"search_bundle_scripts"] || [name isEqualToString:@"run_script"]) {
+    return result;
+  }
   if ([VMAuditLog currentSkill].length > 0) return result;
   if (![NSJSONSerialization isValidJSONObject:result]) return result;
   NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:NULL];

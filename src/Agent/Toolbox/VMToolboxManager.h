@@ -37,6 +37,8 @@ NS_ASSUME_NONNULL_BEGIN
                                          note:(NSString *)note
                                         error:(NSError **)err;
 
++ (nullable NSDictionary *)loadScriptMatchingNote:(NSString *)matchNote error:(NSError **)err;
+
 + (nullable NSDictionary *)manageToolboxItemWithAction:(NSString *)action
                                               category:(NSString *)category
                                              matchNote:(nullable NSString *)matchNote
