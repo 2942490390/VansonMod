@@ -3,7 +3,7 @@
 #import "VMCESHandleTable.h"
 #import "../VMCoreAdapter.h"
 #import "../VMDesktopLog.h"
-#import "../../include/VMMemoryEngine.h"
+#import "../../../include/VMMemoryEngine.h"
 
 #include <mach/mach.h>
 #include <mach/vm_region.h>

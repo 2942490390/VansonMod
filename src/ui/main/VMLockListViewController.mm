@@ -15,7 +15,7 @@
 #import "../pointer/VMPointerVerifierViewController.h"
 #import "../pointer/VMSignatureLockCell.h"
 #import "VMScriptViewController.h"
-#import "../../../AgentUI/VMAgentViewController.h"
+#import "../../AgentUI/VMAgentViewController.h"
 #import "include/VMDataSession.h"
 #import "include/VMLocalization.h"
 #import "include/VMLockEngine.h"

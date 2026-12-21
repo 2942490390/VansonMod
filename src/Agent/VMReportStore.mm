@@ -1,6 +1,6 @@
 #import "VMReportStore.h"
 
-#import "../include/VMStoragePathHelper.h"
+#import "../../include/VMStoragePathHelper.h"
 
 #include <sqlite3.h>
 #include <stdlib.h>

@@ -1,10 +1,10 @@
 #import "VMCoreAdapter.h"
 
-#import "../include/VMMemoryEngine.h"
-#import "../include/VMPointerChain.h"
-#import "../src/core/VMDebugEngine.h"
-#import "../src/utils/managers/VMScriptManager.h"
-#include "../src/core/SystemCore.hpp"
+#import "../../include/VMMemoryEngine.h"
+#import "../../include/VMPointerChain.h"
+#import "../core/VMDebugEngine.h"
+#import "../utils/managers/VMScriptManager.h"
+#include "../core/SystemCore.hpp"
 
 #include <dispatch/dispatch.h>
 

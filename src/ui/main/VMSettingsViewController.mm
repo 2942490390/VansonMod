@@ -4,7 +4,7 @@
 #import "../../utils/helpers/VMKeyboardAvoidance.h"
 #import "../../utils/helpers/VMLanguageRefresh.h"
 #import "../../utils/managers/VMUpdateManager.h"
-#import "../../../AgentUI/VMMCPSettingsViewController.h"
+#import "../../AgentUI/VMMCPSettingsViewController.h"
 #import "include/VMIconHelper.h"
 #import "include/VMLocalization.h"
 #import "include/VMMemoryEngine.h"

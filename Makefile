@@ -91,35 +91,35 @@ VansonMod_FILES = \
 	src/core/AuditCore.cpp \
 	src/ui/memory/VMWatchpointViewController.mm \
 	src/ui/memory/VMProcessAuditViewController.mm \
-	Agent/VMCoreAdapter.mm \
-	Agent/VMToolDefinition.m \
-	Agent/VMToolRegistry.mm \
-	Agent/VMMiddleware.mm \
-	Agent/VMJSONRPC.mm \
-	Agent/VMMCPServer.mm \
-	Agent/VMBudget.mm \
-	Agent/VMElicitation.mm \
-	Agent/VMAgentOrchestrator.mm \
-	Agent/VMSkillDefinition.mm \
-	Agent/VMSkillRegistry.mm \
-	Agent/VMSkills/VMProbeEnvSkill.mm \
-	Agent/VMSkills/VMLocateTargetSkill.mm \
-	Agent/VMSkills/VMTraceWriteSkill.mm \
-	Agent/VMSkills/VMDisasmSkill.mm \
-	Agent/VMSkills/VMPtrAuditSkill.mm \
-	Agent/VMSkills/VMVerifySkill.mm \
-	Agent/VMSkills/VMSolidifySkill.mm \
-	Agent/VMReportStore.mm \
-	Agent/VMAuditLog.mm \
-	Agent/VMKeychainHelper.mm \
-	Agent/VMAgentSettings.mm \
-	Agent/VMAgentConfigExporter.mm \
-	Agent/VMDesktopLog.mm \
-	Agent/CE/VMCESHandleTable.mm \
-	Agent/CE/VMCEServerAdapter.mm \
-	Agent/CE/VMCEServer.mm \
-	AgentUI/VMAgentViewController.mm \
-	AgentUI/VMMCPSettingsViewController.mm
+	src/Agent/VMCoreAdapter.mm \
+	src/Agent/VMToolDefinition.m \
+	src/Agent/VMToolRegistry.mm \
+	src/Agent/VMMiddleware.mm \
+	src/Agent/VMJSONRPC.mm \
+	src/Agent/VMMCPServer.mm \
+	src/Agent/VMBudget.mm \
+	src/Agent/VMElicitation.mm \
+	src/Agent/VMAgentOrchestrator.mm \
+	src/Agent/VMSkillDefinition.mm \
+	src/Agent/VMSkillRegistry.mm \
+	src/Agent/VMSkills/VMProbeEnvSkill.mm \
+	src/Agent/VMSkills/VMLocateTargetSkill.mm \
+	src/Agent/VMSkills/VMTraceWriteSkill.mm \
+	src/Agent/VMSkills/VMDisasmSkill.mm \
+	src/Agent/VMSkills/VMPtrAuditSkill.mm \
+	src/Agent/VMSkills/VMVerifySkill.mm \
+	src/Agent/VMSkills/VMSolidifySkill.mm \
+	src/Agent/VMReportStore.mm \
+	src/Agent/VMAuditLog.mm \
+	src/Agent/VMKeychainHelper.mm \
+	src/Agent/VMAgentSettings.mm \
+	src/Agent/VMAgentConfigExporter.mm \
+	src/Agent/VMDesktopLog.mm \
+	src/Agent/CE/VMCESHandleTable.mm \
+	src/Agent/CE/VMCEServerAdapter.mm \
+	src/Agent/CE/VMCEServer.mm \
+	src/AgentUI/VMAgentViewController.mm \
+	src/AgentUI/VMMCPSettingsViewController.mm
 
 # 依赖框架
 VansonMod_FRAMEWORKS = UIKit CoreGraphics AVFoundation MobileCoreServices UniformTypeIdentifiers LinkPresentation JavaScriptCore Security

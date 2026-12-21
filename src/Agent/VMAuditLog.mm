@@ -1,6 +1,6 @@
 #import "VMAuditLog.h"
 
-#import "../include/VMStoragePathHelper.h"
+#import "../../include/VMStoragePathHelper.h"
 
 static const unsigned long long kVMAuditMaxBytes = 10ull * 1024ull * 1024ull;
 static const NSInteger kVMAuditMaxBackups = 5;
