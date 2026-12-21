@@ -170,7 +170,7 @@ static NSError *VMJSError(VMJSScriptRunnerErrorCode code, NSString *message) {
   if (![self.job isCancelled]) return NO;
   JSContext *context = [JSContext currentContext];
   if (context) {
-    context.exception = [JSValue valueWithNewErrorFromString:@"script execution cancelled" inContext:context];
+    context.exception = [JSValue valueWithObject:@"script execution cancelled" inContext:context];
   }
   return YES;
 }
