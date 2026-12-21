@@ -1881,8 +1881,7 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:VMRequiredStringGuard(@"asm")
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"assemble_arm64");
-                return nil;
+                return [[VMCoreAdapter shared] assembleARM64:args[@"asm"] error:err];
               }];
 
   [self vm_addProTool:@"analyze_arm64_function"
@@ -1902,10 +1901,44 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
                       },
                       @[])
           annotations:VMAnnotations(YES, NO, YES, NO)
-                guard:nil
+                guard:^BOOL(NSDictionary *args, NSError **err) {
+                  uint64_t address = 0;
+                  if (VMParseAddressValue(args[@"address"], &address)) return YES;
+                  NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                  uint64_t offset = 0;
+                  if (moduleName.length > 0 && args[@"offsetHex"] != nil &&
+                      VMParseHexOffsetValue(args[@"offsetHex"], &offset)) {
+                    return YES;
+                  }
+                  if (err) {
+                    *err = VMToolError(VMToolRegistryErrorGuardRejected,
+                                       @"either 'address' or 'moduleName'+'offsetHex' is required");
+                  }
+                  return NO;
+                }
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"analyze_arm64_function");
-                return nil;
+                uint64_t address = 0;
+                NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                id offsetRaw = args[@"offsetHex"];
+                if (moduleName.length > 0 && offsetRaw != nil) {
+                  uint64_t offset = 0;
+                  if (!VMParseHexOffsetValue(offsetRaw, &offset)) {
+                    if (err) *err = VMToolError(VMToolRegistryErrorHandlerFailed, @"offsetHex is invalid");
+                    return nil;
+                  }
+                  NSNumber *base = [[VMCoreAdapter shared] moduleBaseAddressForModule:moduleName error:err];
+                  if (!base) return nil;
+                  address = base.unsignedLongLongValue + offset;
+                } else if (!VMParseAddressValue(args[@"address"], &address)) {
+                  if (err) *err = VMToolError(VMToolRegistryErrorHandlerFailed, @"address is invalid");
+                  return nil;
+                }
+                NSInteger maxInstructions = VMExplicitInteger(args, @"maxInstructions", 96);
+                if (maxInstructions <= 0) maxInstructions = 96;
+                if (maxInstructions > 180) maxInstructions = 180;
+                return [[VMCoreAdapter shared] analyzeARM64FunctionAtAddress:address
+                                                             maxInstructions:(NSUInteger)maxInstructions
+                                                                       error:err];
               }];
 
   [self vm_addProTool:@"scan_functions"
@@ -1922,8 +1955,12 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:nil
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"scan_functions");
-                return nil;
+                NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                NSInteger maxCount = VMExplicitInteger(args, @"maxCount", 80);
+                if (maxCount <= 0) maxCount = 80;
+                return [[VMCoreAdapter shared] scanFunctionsInModule:moduleName.length > 0 ? moduleName : nil
+                                                             maxCount:(NSUInteger)maxCount
+                                                                error:err];
               }];
 
   [self vm_addProTool:@"find_string_xrefs"
@@ -1938,8 +1975,10 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:VMRequiredStringGuard(@"needle")
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"find_string_xrefs");
-                return nil;
+                NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                return [[VMCoreAdapter shared] findStringXrefs:args[@"needle"]
+                                                    moduleName:moduleName.length > 0 ? moduleName : nil
+                                                         error:err];
               }];
 
   [self vm_addProTool:@"read_registers"
@@ -1958,8 +1997,12 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
                   if (err) *err = VMUnsupportedError(@"read_registers requires jailbreak in current environment");
                   return nil;
                 }
-                if (err) *err = VMNotImplementedError(@"read_registers");
-                return nil;
+                NSInteger threadIndex = VMExplicitInteger(args, @"threadIndex", 0);
+                if (threadIndex < 0) {
+                  if (err) *err = VMToolError(VMToolRegistryErrorHandlerFailed, @"threadIndex must be >= 0");
+                  return nil;
+                }
+                return [[VMCoreAdapter shared] readRegisterSnapshotForThread:threadIndex error:err];
               }];
 }
 
@@ -2147,8 +2190,11 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:nil
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"audit_process_integrity");
-                return nil;
+                BOOL checkTextDiff = VMExplicitBool(args, @"checkTextDiff", NO);
+                NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                return [[VMCoreAdapter shared] auditProcessIntegrityWithTextDiff:checkTextDiff
+                                                                      moduleName:moduleName.length > 0 ? moduleName : nil
+                                                                           error:err];
               }];
 
   [self vm_addProTool:@"detect_frameworks"
@@ -2157,8 +2203,7 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:nil
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"detect_frameworks");
-                return nil;
+                return [[VMCoreAdapter shared] detectFrameworksWithError:err];
               }];
 }
 

@@ -208,6 +208,38 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
                                         note:(nullable NSString *)note
                                        error:(NSError **)err;
 
+#pragma mark - P11 第二批：代码分析 / 寄存器 / 完整性 / 框架检测
+
+/// ARM64 汇编（独立编码器，不改引擎）。
+- (nullable NSDictionary *)assembleARM64:(NSString *)asmSource error:(NSError **)err;
+
+/// 分析 ARM64 函数 prologue / calls / branches / string xrefs。
+- (nullable NSDictionary *)analyzeARM64FunctionAtAddress:(uint64_t)address
+                                         maxInstructions:(NSUInteger)maxInstructions
+                                                   error:(NSError **)err;
+
+/// 在模块内查找字符串并扫描 ADRP+ADD/LDR 交叉引用。
+- (nullable NSDictionary *)findStringXrefs:(NSString *)needle
+                                 moduleName:(nullable NSString *)moduleName
+                                      error:(NSError **)err;
+
+/// 扫描模块函数入口（优先 LC_FUNCTION_STARTS，缺失时 prologue 回退）。
+- (nullable NSDictionary *)scanFunctionsInModule:(nullable NSString *)moduleName
+                                        maxCount:(NSUInteger)maxCount
+                                           error:(NSError **)err;
+
+/// 读取指定线程的 ARM64 寄存器快照（越狱环境；调用前由上层做非越狱拦截）。
+- (nullable NSDictionary *)readRegisterSnapshotForThread:(NSInteger)threadIndex
+                                                   error:(NSError **)err;
+
+/// 只读进程完整性审计（禁止调用 AuditCore snapshot/restore）。
+- (nullable NSDictionary *)auditProcessIntegrityWithTextDiff:(BOOL)checkTextDiff
+                                                   moduleName:(nullable NSString *)moduleName
+                                                        error:(NSError **)err;
+
+/// 运行时框架指纹检测（排除系统 JavaScriptCore 误报）。
+- (nullable NSDictionary *)detectFrameworksWithError:(NSError **)err;
+
 @end
 
 NS_ASSUME_NONNULL_END

@@ -6,6 +6,12 @@
 #import "../../include/VMRVAPatch.h"
 #import "../core/VMDebugEngine.h"
 #import "../utils/managers/VMScriptManager.h"
+#import "Analysis/VMARM64Assembler.h"
+#import "Analysis/VMARM64CodeAnalyzer.h"
+#import "Analysis/VMMachOImage.h"
+#import "Analysis/VMRegisterSnapshot.h"
+#import "Analysis/VMIntegrityAudit.h"
+#import "Analysis/VMFrameworkDetector.h"
 #include "../core/SystemCore.hpp"
 
 #include <dispatch/dispatch.h>
@@ -2137,6 +2143,64 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
     dispatch_sync(dispatch_get_main_queue(), work);
   }
   return result;
+}
+
+#pragma mark - P11 第二批：代码分析 / 寄存器 / 完整性 / 框架检测
+
+- (NSDictionary *)assembleARM64:(NSString *)asmSource error:(NSError **)err {
+  return [VMARM64Assembler assemble:asmSource error:err];
+}
+
+- (NSDictionary *)analyzeARM64FunctionAtAddress:(uint64_t)address
+                                maxInstructions:(NSUInteger)maxInstructions
+                                          error:(NSError **)err {
+  return [VMARM64CodeAnalyzer analyzeFunctionAtAddress:address
+                                       maxInstructions:maxInstructions
+                                                 error:err];
+}
+
+- (NSDictionary *)findStringXrefs:(NSString *)needle
+                       moduleName:(nullable NSString *)moduleName
+                            error:(NSError **)err {
+  return [VMARM64CodeAnalyzer findStringXrefs:needle moduleName:moduleName error:err];
+}
+
+- (NSDictionary *)scanFunctionsInModule:(nullable NSString *)moduleName
+                               maxCount:(NSUInteger)maxCount
+                                  error:(NSError **)err {
+  VMMachOImage *image = [VMMachOImage imageForModuleName:moduleName error:err];
+  if (!image) return nil;
+  return [image scanFunctionsWithMaxCount:maxCount error:err];
+}
+
+- (NSDictionary *)readRegisterSnapshotForThread:(NSInteger)threadIndex error:(NSError **)err {
+  __block mach_port_t task = MACH_PORT_NULL;
+  [self vm_sync:^{
+    task = [VMMemoryEngine shared].targetTask;
+  }];
+  if (task == MACH_PORT_NULL) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+    return nil;
+  }
+  return [VMRegisterSnapshot snapshotWithTask:task threadIndex:threadIndex error:err];
+}
+
+- (NSDictionary *)auditProcessIntegrityWithTextDiff:(BOOL)checkTextDiff
+                                         moduleName:(nullable NSString *)moduleName
+                                              error:(NSError **)err {
+  __block mach_port_t task = MACH_PORT_NULL;
+  [self vm_sync:^{
+    task = [VMMemoryEngine shared].targetTask;
+  }];
+  if (task == MACH_PORT_NULL) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+    return nil;
+  }
+  return [VMIntegrityAudit auditTask:task checkTextDiff:checkTextDiff moduleName:moduleName error:err];
+}
+
+- (NSDictionary *)detectFrameworksWithError:(NSError **)err {
+  return [VMFrameworkDetector detectWithError:err];
 }
 
 @end

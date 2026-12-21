@@ -115,6 +115,12 @@ VansonMod_FILES = \
 	src/Agent/VMAgentSettings.mm \
 	src/Agent/VMAgentConfigExporter.mm \
 	src/Agent/VMDesktopLog.mm \
+	src/Agent/Analysis/VMARM64Assembler.mm \
+	src/Agent/Analysis/VMARM64CodeAnalyzer.mm \
+	src/Agent/Analysis/VMMachOImage.mm \
+	src/Agent/Analysis/VMRegisterSnapshot.mm \
+	src/Agent/Analysis/VMIntegrityAudit.mm \
+	src/Agent/Analysis/VMFrameworkDetector.mm \
 	src/Agent/CE/VMCESHandleTable.mm \
 	src/Agent/CE/VMCEServerAdapter.mm \
 	src/Agent/CE/VMCEServer.mm \
