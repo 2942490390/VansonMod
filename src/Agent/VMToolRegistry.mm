@@ -2481,8 +2481,12 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:nil
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"list_toolbox_items");
-                return nil;
+                NSString *category = VMTrimmedString(args[@"category"]) ?: @"all";
+                if (category.length == 0) category = @"all";
+                NSString *query = VMTrimmedString(args[@"query"]);
+                return [[VMCoreAdapter shared] listToolboxItemsWithCategory:category
+                                                                      query:query.length > 0 ? query : nil
+                                                                      error:err];
               }];
 
   VMToolGuard saveRVAGuard = [^BOOL(NSDictionary *args, NSError **err) {
@@ -2582,8 +2586,19 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(NO, NO, NO, NO)
                 guard:savePointerGuard
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"save_pointer_chain");
-                return nil;
+                NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                NSString *baseOffset = VMTrimmedString(args[@"baseOffset"]);
+                NSArray *offsets = [args[@"offsets"] isKindOfClass:[NSArray class]] ? args[@"offsets"] : @[];
+                NSString *dataType = VMTrimmedString(args[@"dataType"]);
+                NSString *note = VMTrimmedString(args[@"note"]);
+                NSString *lockValue = VMTrimmedString(args[@"lockValue"]);
+                return [[VMCoreAdapter shared] savePointerChainWithModule:moduleName
+                                                            baseOffsetHex:baseOffset
+                                                                 offsets:offsets
+                                                                dataType:dataType
+                                                                    note:note
+                                                               lockValue:lockValue.length > 0 ? lockValue : nil
+                                                                   error:err];
               }];
 
   VMToolGuard saveSignatureGuard = VMCombineGuards(@[
@@ -2607,8 +2622,17 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(NO, NO, NO, NO)
                 guard:saveSignatureGuard
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"save_signature_patch");
-                return nil;
+                NSString *signature = VMTrimmedString(args[@"signature"]);
+                NSString *note = VMTrimmedString(args[@"note"]);
+                NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                NSInteger offset = VMExplicitInteger(args, @"offset", 0);
+                NSString *dataType = VMTrimmedString(args[@"dataType"]);
+                return [[VMCoreAdapter shared] saveSignaturePatchWithSignature:signature
+                                                                          note:note
+                                                                    moduleName:moduleName.length > 0 ? moduleName : nil
+                                                                        offset:offset
+                                                                      dataType:dataType
+                                                                         error:err];
               }];
 
   VMToolGuard saveScriptGuard = VMCombineGuards(@[
@@ -2627,8 +2651,8 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(NO, NO, NO, NO)
                 guard:saveScriptGuard
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"save_script");
-                return nil;
+                NSString *note = VMTrimmedString(args[@"note"]) ?: @"";
+                return [[VMCoreAdapter shared] saveScriptWithCode:args[@"code"] note:note error:err];
               }];
 
   VMToolGuard manageGuard = [^BOOL(NSDictionary *args, NSError **err) {
@@ -2674,8 +2698,28 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(NO, YES, NO, NO)
                 guard:manageGuard
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"manage_toolbox_item");
-                return nil;
+                NSString *action = VMTrimmedString(args[@"action"]);
+                NSString *category = VMTrimmedString(args[@"category"]);
+                NSString *matchNote = VMTrimmedString(args[@"match_note"]);
+                NSString *newNote = nil;
+                if (args[@"new_note"] != nil && args[@"new_note"] != [NSNull null]) {
+                  newNote = VMTrimmedString(args[@"new_note"]) ?: @"";
+                }
+                NSString *value = nil;
+                if (args[@"value"] != nil && args[@"value"] != [NSNull null]) {
+                  value = VMStringFromArgument(args[@"value"]);
+                }
+                NSNumber *enabled = nil;
+                if (args[@"enabled"] != nil && args[@"enabled"] != [NSNull null]) {
+                  enabled = @([args[@"enabled"] boolValue]);
+                }
+                return [[VMCoreAdapter shared] manageToolboxItemWithAction:action
+                                                                   category:category
+                                                                  matchNote:matchNote.length > 0 ? matchNote : nil
+                                                                    newNote:newNote
+                                                                      value:value
+                                                                    enabled:enabled
+                                                                      error:err];
               }];
 }
 
@@ -2687,6 +2731,7 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
   if (!result || [name isEqualToString:@"get_report"]) return result;
   // Pro 原始字节/结构视图直接返回完整内容，避免外部 MCP 客户端拿到无法取回的 report handle。
   if ([name isEqualToString:@"read_memory_hex"] || [name isEqualToString:@"dissect_struct"]) return result;
+  if ([name isEqualToString:@"list_toolbox_items"]) return result;
   if ([VMAuditLog currentSkill].length > 0) return result;
   if (![NSJSONSerialization isValidJSONObject:result]) return result;
   NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:NULL];

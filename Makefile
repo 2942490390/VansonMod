@@ -121,6 +121,8 @@ VansonMod_FILES = \
 	src/Agent/Analysis/VMRegisterSnapshot.mm \
 	src/Agent/Analysis/VMIntegrityAudit.mm \
 	src/Agent/Analysis/VMFrameworkDetector.mm \
+	src/Agent/Toolbox/VMToolboxStore.mm \
+	src/Agent/Toolbox/VMToolboxManager.mm \
 	src/Agent/CE/VMCESHandleTable.mm \
 	src/Agent/CE/VMCEServerAdapter.mm \
 	src/Agent/CE/VMCEServer.mm \

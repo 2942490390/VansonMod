@@ -240,6 +240,44 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
 /// 运行时框架指纹检测（排除系统 JavaScriptCore 误报）。
 - (nullable NSDictionary *)detectFrameworksWithError:(NSError **)err;
 
+#pragma mark - P11 Toolbox 6
+
+/// 聚合当前目标 App 的 Toolbox 项（category: all/lock/rva/pointer/signature/script/dylib）。
+- (nullable NSDictionary *)listToolboxItemsWithCategory:(nullable NSString *)category
+                                                   query:(nullable NSString *)query
+                                                   error:(NSError **)err;
+
+/// 保存指针链到 Toolbox（仅元数据持久化，不写目标内存）。
+- (nullable NSDictionary *)savePointerChainWithModule:(NSString *)moduleName
+                                         baseOffsetHex:(NSString *)baseOffsetHex
+                                              offsets:(NSArray *)offsets
+                                             dataType:(nullable NSString *)dataType
+                                                 note:(NSString *)note
+                                            lockValue:(nullable NSString *)lockValue
+                                                error:(NSError **)err;
+
+/// 保存 AOB 签名到 Toolbox（仅模型/文件持久化）。
+- (nullable NSDictionary *)saveSignaturePatchWithSignature:(NSString *)signature
+                                                      note:(NSString *)note
+                                                moduleName:(nullable NSString *)moduleName
+                                                    offset:(NSInteger)offset
+                                                  dataType:(nullable NSString *)dataType
+                                                     error:(NSError **)err;
+
+/// 保存 .vmsc 脚本到 Toolbox（与 UI 相同的 Documents/VansonMod/Script 目录与 JSON 格式）。
+- (nullable NSDictionary *)saveScriptWithCode:(NSString *)code
+                                         note:(NSString *)note
+                                        error:(NSError **)err;
+
+/// 管理 Toolbox 项：action=delete|update|toggle|apply|restore；enabled 仅在 toggle 时使用（nil 表示翻转）。
+- (nullable NSDictionary *)manageToolboxItemWithAction:(NSString *)action
+                                              category:(NSString *)category
+                                             matchNote:(nullable NSString *)matchNote
+                                               newNote:(nullable NSString *)newNote
+                                                 value:(nullable NSString *)value
+                                               enabled:(nullable NSNumber *)enabled
+                                                 error:(NSError **)err;
+
 @end
 
 NS_ASSUME_NONNULL_END

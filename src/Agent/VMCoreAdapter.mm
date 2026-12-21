@@ -12,6 +12,8 @@
 #import "Analysis/VMRegisterSnapshot.h"
 #import "Analysis/VMIntegrityAudit.h"
 #import "Analysis/VMFrameworkDetector.h"
+#import "Toolbox/VMToolboxManager.h"
+#import "Toolbox/VMToolboxStore.h"
 #include "../core/SystemCore.hpp"
 
 #include <dispatch/dispatch.h>
@@ -64,6 +66,25 @@ static NSError *VMAdapterError(VMCoreAdapterErrorCode code, NSString *desc) {
   return [NSError errorWithDomain:VMCoreAdapterErrorDomain
                              code:code
                          userInfo:@{NSLocalizedDescriptionKey : text}];
+}
+
+/// 将 Toolbox 模块错误映射到适配器统一错误域/错误码，保留原始描述。
+static NSError *VMAdapterErrorFromToolbox(NSError *error) {
+  if (!error) return VMAdapterError(VMCoreAdapterErrorEngineFailure, @"toolbox operation failed");
+  if (![error.domain isEqualToString:VMToolboxErrorDomain]) return error;
+  VMCoreAdapterErrorCode code = VMCoreAdapterErrorEngineFailure;
+  switch ((VMToolboxErrorCode)error.code) {
+    case VMToolboxErrorInvalidArgument: code = VMCoreAdapterErrorInvalidArgument; break;
+    case VMToolboxErrorNotAttached: code = VMCoreAdapterErrorNotAttached; break;
+    case VMToolboxErrorNotFound: code = VMCoreAdapterErrorNotFound; break;
+    case VMToolboxErrorUnsupported: code = VMCoreAdapterErrorUnsupported; break;
+    case VMToolboxErrorAmbiguous:
+    case VMToolboxErrorEngineFailure:
+    default:
+      code = VMCoreAdapterErrorEngineFailure;
+      break;
+  }
+  return VMAdapterError(code, error.localizedDescription ?: @"toolbox error");
 }
 
 static NSString *VMHexString(uint64_t value) {
@@ -1499,81 +1520,16 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
                                      note:(NSString *)note
                                  applyNow:(BOOL)applyNow
                                     error:(NSError **)err {
-  NSString *trimmedModule = [moduleName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-  if (trimmedModule.length == 0) {
-    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"moduleName is required");
-    return nil;
-  }
-  NSString *cleanPatch = [(patchHex ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-  if (cleanPatch.length == 0) {
-    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"patchHex is required");
-    return nil;
-  }
-  NSString *cleanNote = [(note ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-  if (cleanNote.length == 0) {
-    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"note is required");
-    return nil;
-  }
-  // 先判定越狱状态：非越狱/巨魔 applyNow=YES 明确 Unsupported，不触达 mach_vm_protect。
-  BOOL jailbroken = [[VMMemoryEngine shared] isDeviceJailbroken];
-  if (applyNow && !jailbroken) {
-    if (err) *err = VMAdapterError(VMCoreAdapterErrorUnsupported,
-                                   @"applyNow is unavailable in current environment (requires jailbreak)");
-    return nil;
-  }
-
-  __block NSDictionary *result = nil;
-  __block NSError *failure = nil;
-  [self vm_sync:^{
-    VMMemoryEngine *engine = [VMMemoryEngine shared];
-    if (applyNow && engine.targetTask == MACH_PORT_NULL) {
-      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
-      return;
-    }
-    VMRVAPatch *patch = [[VMRVAPatch alloc] init];
-    patch.moduleName = trimmedModule;
-    patch.offset = offset;
-    patch.patchHex = cleanPatch;
-    patch.originalHex = originalHex ?: @"";
-    patch.note = cleanNote;
-    patch.isOn = applyNow;
-    patch.author = @"VansonMod MCP";
-    patch.createdAt = [[NSDate date] timeIntervalSince1970];
-    patch.bundleID = engine.currentBundleID ?: @"";
-    patch.appName = engine.currentProcessName ?: @"";
-    if (!engine.rvaPatches) engine.rvaPatches = [NSMutableArray array];
-    [engine.rvaPatches addObject:patch];
-
-    BOOL persisted = NO;
-    if (engine.currentBundleID.length > 0) {
-      [engine saveRVAPatches];
-      persisted = YES;
-    }
-    BOOL applied = NO;
-    if (applyNow) {
-      NSString *offsetHex = [NSString stringWithFormat:@"%llx", (unsigned long long)offset];
-      if (![[VMScriptManager shared] patchRVA:trimmedModule offset:offsetHex patchHex:cleanPatch]) {
-        [engine.rvaPatches removeObject:patch];
-        if (persisted) [engine saveRVAPatches];
-        failure = VMAdapterError(VMCoreAdapterErrorEngineFailure,
-                                 [NSString stringWithFormat:@"RVA patch apply failed: %@+0x%@", trimmedModule, offsetHex]);
-        return;
-      }
-      applied = YES;
-    }
-    result = @{@"module" : trimmedModule,
-               @"offset" : VMHexString(offset),
-               @"patch_hex" : cleanPatch,
-               @"original_hex" : patch.originalHex ?: @"",
-               @"note" : cleanNote,
-               @"apply_now" : @(applyNow),
-               @"applied" : @(applied),
-               @"saved" : @YES,
-               @"persisted" : @(persisted),
-               @"toolbox_count" : @(engine.rvaPatches.count)};
-  }];
-  if (failure) {
-    if (err) *err = failure;
+  NSError *toolboxError = nil;
+  NSDictionary *result = [VMToolboxManager saveRVAPatchWithModule:moduleName
+                                                           offset:offset
+                                                         patchHex:patchHex
+                                                      originalHex:originalHex
+                                                             note:note
+                                                         applyNow:applyNow
+                                                            error:&toolboxError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromToolbox(toolboxError);
     return nil;
   }
   return result;
@@ -2201,6 +2157,99 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
 
 - (NSDictionary *)detectFrameworksWithError:(NSError **)err {
   return [VMFrameworkDetector detectWithError:err];
+}
+
+
+#pragma mark - P11 Toolbox 6
+
+- (NSDictionary *)listToolboxItemsWithCategory:(nullable NSString *)category
+                                          query:(nullable NSString *)query
+                                          error:(NSError **)err {
+  NSError *toolboxError = nil;
+  NSDictionary *result = [VMToolboxManager listToolboxItemsWithCategory:category
+                                                                   query:query
+                                                                   error:&toolboxError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromToolbox(toolboxError);
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)savePointerChainWithModule:(NSString *)moduleName
+                               baseOffsetHex:(NSString *)baseOffsetHex
+                                    offsets:(NSArray *)offsets
+                                   dataType:(nullable NSString *)dataType
+                                       note:(NSString *)note
+                                  lockValue:(nullable NSString *)lockValue
+                                      error:(NSError **)err {
+  NSError *toolboxError = nil;
+  NSDictionary *result = [VMToolboxManager savePointerChainWithModule:moduleName
+                                                        baseOffsetHex:baseOffsetHex
+                                                             offsets:offsets
+                                                            dataType:dataType
+                                                                note:note
+                                                           lockValue:lockValue
+                                                               error:&toolboxError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromToolbox(toolboxError);
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)saveSignaturePatchWithSignature:(NSString *)signature
+                                             note:(NSString *)note
+                                       moduleName:(nullable NSString *)moduleName
+                                           offset:(NSInteger)offset
+                                         dataType:(nullable NSString *)dataType
+                                            error:(NSError **)err {
+  NSError *toolboxError = nil;
+  NSDictionary *result = [VMToolboxManager saveSignaturePatchWithSignature:signature
+                                                                     note:note
+                                                               moduleName:moduleName
+                                                                   offset:offset
+                                                                 dataType:dataType
+                                                                    error:&toolboxError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromToolbox(toolboxError);
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)saveScriptWithCode:(NSString *)code
+                                note:(NSString *)note
+                               error:(NSError **)err {
+  NSError *toolboxError = nil;
+  NSDictionary *result = [VMToolboxManager saveScriptWithCode:code note:note error:&toolboxError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromToolbox(toolboxError);
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)manageToolboxItemWithAction:(NSString *)action
+                                     category:(NSString *)category
+                                    matchNote:(nullable NSString *)matchNote
+                                      newNote:(nullable NSString *)newNote
+                                        value:(nullable NSString *)value
+                                      enabled:(nullable NSNumber *)enabled
+                                        error:(NSError **)err {
+  NSError *toolboxError = nil;
+  NSDictionary *result = [VMToolboxManager manageToolboxItemWithAction:action
+                                                             category:category
+                                                            matchNote:matchNote
+                                                              newNote:newNote
+                                                                value:value
+                                                              enabled:enabled
+                                                                error:&toolboxError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromToolbox(toolboxError);
+    return nil;
+  }
+  return result;
 }
 
 @end
