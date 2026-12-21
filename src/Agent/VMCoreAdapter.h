@@ -327,6 +327,20 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
                                       moduleName:(nullable NSString *)moduleName
                                            error:(NSError **)err;
 
+#pragma mark - P11 批次 6：IL2CPP metadata
+
+/// 搜索 Unity IL2CPP global-metadata.dat 中 class/method/field 符号（只读、metadata-only）。
+- (nullable NSDictionary *)il2cppSearchSymbolsWithKeyword:(NSString *)keyword
+                                                     kind:(nullable NSString *)kind
+                                                    limit:(NSUInteger)limit
+                                                    error:(NSError **)err;
+
+/// 检视 IL2CPP 类；findInstances=YES 时返回降级对象（instances=[] + unsupported=YES + note），不做内存扫描。
+- (nullable NSDictionary *)il2cppInspectClassNamed:(NSString *)className
+                                     findInstances:(BOOL)findInstances
+                                     maxInstances:(NSUInteger)maxInstances
+                                            error:(NSError **)err;
+
 @end
 
 NS_ASSUME_NONNULL_END

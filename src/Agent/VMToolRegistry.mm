@@ -2222,8 +2222,14 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:VMRequiredStringGuard(@"keyword")
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"il2cpp_search_symbols");
-                return nil;
+                NSString *keyword = VMTrimmedString(args[@"keyword"]) ?: @"";
+                NSString *kind = VMTrimmedString(args[@"kind"]).lowercaseString;
+                NSInteger limit = VMExplicitInteger(args, @"limit", 50);
+                if (limit < 1) limit = 50;
+                return [[VMCoreAdapter shared] il2cppSearchSymbolsWithKeyword:keyword
+                                                                         kind:kind.length > 0 ? kind : nil
+                                                                        limit:(NSUInteger)limit
+                                                                        error:err];
               }];
 
   [self vm_addProTool:@"il2cpp_inspect_class"
@@ -2237,8 +2243,14 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:VMRequiredStringGuard(@"className")
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"il2cpp_inspect_class");
-                return nil;
+                NSString *className = VMTrimmedString(args[@"className"]) ?: @"";
+                BOOL findInstances = VMExplicitBool(args, @"findInstances", NO);
+                NSInteger maxInstances = VMExplicitInteger(args, @"maxInstances", 20);
+                if (maxInstances < 1) maxInstances = 20;
+                return [[VMCoreAdapter shared] il2cppInspectClassNamed:className
+                                                         findInstances:findInstances
+                                                         maxInstances:(NSUInteger)maxInstances
+                                                                error:err];
               }];
 
   [self vm_addProTool:@"objc_search_classes"
@@ -2776,7 +2788,8 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
   if ([name isEqualToString:@"list_toolbox_items"]) return result;
   if ([name isEqualToString:@"objc_search_classes"] || [name isEqualToString:@"objc_inspect_class"] ||
       [name isEqualToString:@"search_bundle_scripts"] || [name isEqualToString:@"run_script"] ||
-      [name isEqualToString:@"swift_search_types"] || [name isEqualToString:@"swift_inspect_type"]) {
+      [name isEqualToString:@"swift_search_types"] || [name isEqualToString:@"swift_inspect_type"] ||
+      [name isEqualToString:@"il2cpp_search_symbols"] || [name isEqualToString:@"il2cpp_inspect_class"]) {
     return result;
   }
   if ([VMAuditLog currentSkill].length > 0) return result;

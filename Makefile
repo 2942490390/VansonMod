@@ -126,6 +126,7 @@ VansonMod_FILES = \
 	src/Agent/Reflection/VMBundleScriptScanner.mm \
 	src/Agent/Reflection/VMObjCRuntime.mm \
 	src/Agent/Reflection/VMSwiftMetadata.mm \
+	src/Agent/Reflection/VMIL2CPPRuntime.mm \
 	src/Agent/Script/VMJSScriptRunner.mm \
 	src/Agent/CE/VMCESHandleTable.mm \
 	src/Agent/CE/VMCEServerAdapter.mm \

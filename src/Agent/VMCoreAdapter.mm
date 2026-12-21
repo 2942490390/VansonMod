@@ -17,6 +17,7 @@
 #import "Reflection/VMBundleScriptScanner.h"
 #import "Reflection/VMObjCRuntime.h"
 #import "Reflection/VMSwiftMetadata.h"
+#import "Reflection/VMIL2CPPRuntime.h"
 #import "Script/VMJSScriptRunner.h"
 #include "../core/SystemCore.hpp"
 
@@ -147,6 +148,24 @@ static NSError *VMAdapterErrorFromSwiftMetadata(NSError *error) {
       break;
   }
   return VMAdapterError(code, error.localizedDescription ?: @"swift metadata error");
+}
+
+/// 将 IL2CPP metadata 解析错误映射到适配器统一错误域。
+static NSError *VMAdapterErrorFromIL2CPP(NSError *error) {
+  if (!error) return VMAdapterError(VMCoreAdapterErrorEngineFailure, @"il2cpp metadata operation failed");
+  if (![error.domain isEqualToString:VMIL2CPPRuntimeErrorDomain]) return error;
+  VMCoreAdapterErrorCode code = VMCoreAdapterErrorEngineFailure;
+  switch ((VMIL2CPPRuntimeErrorCode)error.code) {
+    case VMIL2CPPRuntimeErrorNotAttached: code = VMCoreAdapterErrorNotAttached; break;
+    case VMIL2CPPRuntimeErrorInvalidArgument: code = VMCoreAdapterErrorInvalidArgument; break;
+    case VMIL2CPPRuntimeErrorNotFound: code = VMCoreAdapterErrorNotFound; break;
+    case VMIL2CPPRuntimeErrorUnsupported: code = VMCoreAdapterErrorUnsupported; break;
+    case VMIL2CPPRuntimeErrorEngineFailure:
+    default:
+      code = VMCoreAdapterErrorEngineFailure;
+      break;
+  }
+  return VMAdapterError(code, error.localizedDescription ?: @"il2cpp metadata error");
 }
 
 /// 将受控 JS 执行器错误映射到适配器统一错误域。
@@ -2516,6 +2535,40 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
                                                     error:&swiftError];
   if (!result) {
     if (err) *err = VMAdapterErrorFromSwiftMetadata(swiftError);
+    return nil;
+  }
+  return result;
+}
+
+#pragma mark - P11 批次 6：IL2CPP metadata
+
+- (NSDictionary *)il2cppSearchSymbolsWithKeyword:(NSString *)keyword
+                                            kind:(nullable NSString *)kind
+                                           limit:(NSUInteger)limit
+                                           error:(NSError **)err {
+  NSError *il2cppError = nil;
+  NSDictionary *result = [VMIL2CPPRuntime searchSymbolsWithKeyword:keyword
+                                                              kind:kind
+                                                             limit:limit
+                                                             error:&il2cppError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromIL2CPP(il2cppError);
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)il2cppInspectClassNamed:(NSString *)className
+                            findInstances:(BOOL)findInstances
+                            maxInstances:(NSUInteger)maxInstances
+                                   error:(NSError **)err {
+  NSError *il2cppError = nil;
+  NSDictionary *result = [VMIL2CPPRuntime inspectClassNamed:className
+                                             findInstances:findInstances
+                                             maxInstances:maxInstances
+                                                    error:&il2cppError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromIL2CPP(il2cppError);
     return nil;
   }
   return result;
