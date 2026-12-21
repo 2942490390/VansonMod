@@ -644,7 +644,12 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   if ([method isEqualToString:@"initialize"]) return [self vm_initializeResultForParams:params];
   if ([method isEqualToString:@"ping"]) return @{};
   if ([method isEqualToString:@"tools/list"]) return @{@"tools" : [self vm_toolDescriptors]};
-  if ([method isEqualToString:@"tools/call"]) return [self vm_callToolResult:params];
+  if ([method isEqualToString:@"tools/call"]) {
+    NSError *callError = nil;
+    NSDictionary *callResult = [self vm_callToolResult:params error:&callError];
+    if (!callResult && err) *err = callError;
+    return callResult;
+  }
 
   if (err) {
     *err = [NSError errorWithDomain:VMJSONRPCErrorDomain
@@ -681,7 +686,7 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   return out;
 }
 
-- (NSDictionary *)vm_callToolResult:(NSDictionary *)params {
+- (NSDictionary *)vm_callToolResult:(NSDictionary *)params error:(NSError **)outError {
   NSString *name = params[@"name"];
   id arguments = params[@"arguments"];
   if (![name isKindOfClass:[NSString class]] || name.length == 0) {
@@ -701,6 +706,18 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
     if (error.code == VMToolRegistryErrorWriteDisabled) {
       [[VMDesktopLog shared] logChannel:@"MCP"
                                  format:@"写操作被拦截 tool=%@ (%.1fms)", name, durationMs];
+    } else if (error.code == VMToolRegistryErrorUnknownTool &&
+               [error.domain isEqualToString:VMToolRegistryErrorDomain]) {
+      // 非 44 Pro 集合（含 6 个无 Pro 对应旧名）按 JSON-RPC -32601/Method not found 返回。
+      [[VMDesktopLog shared] logChannel:@"MCP"
+                                 format:@"工具不可用 tool=%@ (-32601)", name];
+      if (outError) {
+        *outError = [NSError errorWithDomain:VMJSONRPCErrorDomain
+                                        code:VMJSONRPCErrorMethodNotFound
+                                    userInfo:@{NSLocalizedDescriptionKey :
+                                                 error.localizedDescription ?: @"Method not found"}];
+      }
+      return nil;
     } else {
       [[VMDesktopLog shared] logChannel:@"MCP"
                                  format:@"工具调用失败 tool=%@ (%.1fms): %@",

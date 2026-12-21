@@ -56,14 +56,62 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
                                  condition:(NSString *)cond
                                      error:(NSError **)err;
 
+/// 精确搜索（Pro search_memory_exact）：refine=YES 时在现有结果集上筛选，NO 时强制新建搜索。
+- (nullable NSDictionary *)searchExactWithValue:(NSString *)value
+                                            type:(NSString *)type
+                                          refine:(BOOL)refine
+                                           error:(NSError **)err;
+
 /// 返回当前结果集的前 limit 条（limit 上限 500，默认 50）。结果集由引擎落盘，逐条随机读。
 - (nullable NSDictionary *)getSearchResultsWithLimit:(int)limit error:(NSError **)err;
+
+/// 分页读取当前结果集（支持 offset 与可选 dataType 展示；limit 上限 500）。
+- (nullable NSDictionary *)getSearchResultsWithOffset:(NSUInteger)offset
+                                               limit:(NSUInteger)limit
+                                            dataType:(nullable NSString *)typeName
+                                               error:(NSError **)err;
+
+/// 清空当前搜索结果会话（等价引擎 clearSession + 清 fast fuzzy 快照）。
+- (nullable NSDictionary *)clearSearchWithError:(NSError **)err;
+
+/// 在现有结果集附近搜索匹配值（range 为字节范围）。
+- (nullable NSDictionary *)searchNearbyWithValue:(NSString *)value
+                                            type:(NSString *)type
+                                           range:(uint64_t)range
+                                           error:(NSError **)err;
+
+/// 模糊搜索（action: init / changed / unchanged / increased / decreased）。
+- (nullable NSDictionary *)fuzzySearchWithAction:(NSString *)action
+                                            type:(NSString *)type
+                                           error:(NSError **)err;
+
+/// 特征码扫描（pattern 支持 ?? 通配符；module 为空时全局扫描；offset 为结果相对偏移）。
+- (nullable NSDictionary *)searchSignatureWithPattern:(NSString *)pattern
+                                                module:(nullable NSString *)moduleName
+                                                offset:(NSUInteger)offset
+                                              dataType:(nullable NSString *)typeName
+                                                 error:(NSError **)err;
 
 #pragma mark - 指针链
 
 /// 内部会调用 takeGlobalSnapshotObjC（全局快照，耗时且占内存）并在完成后 clearSnapshot。
 /// depth 映射 autoSearchPointerChainObjCEx 的 maxLevels（1..8）。
 - (nullable NSDictionary *)pointerChainFrom:(uint64_t)addr depth:(int)depth error:(NSError **)err;
+
+/// 扩展指针链搜索（Pro search_pointer_chains）：支持 maxDepth/maxOffset/maxResults/moduleName 锚定。
+- (nullable NSDictionary *)searchPointerChainsWithTargetAddress:(uint64_t)target
+                                                        maxDepth:(int)maxDepth
+                                                       maxOffset:(uint32_t)maxOffset
+                                                      maxResults:(NSUInteger)maxResults
+                                                      moduleName:(nullable NSString *)moduleName
+                                                           error:(NSError **)err;
+
+/// 解析并读取指针链最终值（moduleName/baseAddress + offsets；dataType 默认 I32）。
+- (nullable NSDictionary *)resolvePointerChainWithModule:(nullable NSString *)moduleName
+                                             baseAddress:(nullable NSString *)baseAddress
+                                                 offsets:(NSArray *)offsets
+                                                dataType:(nullable NSString *)typeName
+                                                   error:(NSError **)err;
 
 #pragma mark - 反汇编
 
@@ -88,6 +136,16 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
                                      patchHex:(NSString *)patchHex
                                        error:(NSError **)err;
 
+/// 保存 RVA 补丁元数据到 Toolbox（VMRVAPatch + saveRVAPatches），可选立即应用。
+/// 非越狱/巨魔环境：applyNow=YES 返回 Unsupported 且不触达 mach_vm_protect；applyNow=NO 仍允许保存元数据。
+- (nullable NSDictionary *)saveRVAPatchWithModule:(NSString *)moduleName
+                                           offset:(uint64_t)offset
+                                         patchHex:(NSString *)patchHex
+                                      originalHex:(nullable NSString *)originalHex
+                                             note:(NSString *)note
+                                         applyNow:(BOOL)applyNow
+                                            error:(NSError **)err;
+
 /// 地址符号化：返回 "Module + 0xOFFSET"。
 - (nullable NSDictionary *)symbolicateAddress:(uint64_t)addr error:(NSError **)err;
 
@@ -103,14 +161,26 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
 /// 按地址清除观察点；地址未占用时返回 NotFound。
 - (nullable NSDictionary *)clearWatchpointAt:(uint64_t)addr error:(NSError **)err;
 
+/// 按硬件槽位清除观察点（0..maxSlots-1；槽位未占用时返回 NotFound）。
+- (nullable NSDictionary *)clearWatchpointAtSlot:(NSInteger)slot error:(NSError **)err;
+
 /// 增量拉取命中：cursor 为上一次返回的 cursor（首次传 0）。
 /// 单次最多返回 200 条；命中在生产侧已按“同槽同 PC 同地址 80ms”去重。
 - (nullable NSDictionary *)getWatchpointHitsWithCursor:(int)cursor error:(NSError **)err;
+
+/// 清除全部数据观察点（不改变目标进程内存）。
+- (nullable NSDictionary *)clearAllWatchpointsWithError:(NSError **)err;
 
 #pragma mark - 环境与进程
 
 /// 返回 attached / pid / jailbroken / watchpoint_available / exception_channel / wvr 槽位 / rva_allowed 等。
 - (nullable NSDictionary *)probeEnvWithError:(NSError **)err;
+
+/// Pro get_process_context：当前附加目标、主模块基址、搜索命中数、锁数量等。
+- (nullable NSDictionary *)processContextWithError:(NSError **)err;
+
+/// 按模块名解析基址（NSNumber uint64）；未附加或找不到返回 nil/NotFound。
+- (nullable NSNumber *)moduleBaseAddressForModule:(NSString *)moduleName error:(NSError **)err;
 
 /// 返回 dyld 全量模块（name / base / end / size）。
 - (nullable NSDictionary *)listModulesWithError:(NSError **)err;
@@ -128,6 +198,15 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
 
 /// JavaScriptCore 脚本执行（同步桥接）；非越狱环境返回 Unsupported。
 - (nullable NSDictionary *)executeScript:(NSString *)script error:(NSError **)err;
+
+#pragma mark - 锁定
+
+/// 通过现有 VMLockEngine 锁定地址为常量值（不改引擎；主线程执行 UIApplication 相关逻辑）。
+- (nullable NSDictionary *)lockMemoryValueAt:(uint64_t)address
+                                       value:(NSString *)value
+                                        type:(NSString *)type
+                                        note:(nullable NSString *)note
+                                       error:(NSError **)err;
 
 @end
 

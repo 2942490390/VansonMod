@@ -2,6 +2,8 @@
 
 #import "../../include/VMMemoryEngine.h"
 #import "../../include/VMPointerChain.h"
+#import "../../include/VMLockEngine.h"
+#import "../../include/VMRVAPatch.h"
 #import "../core/VMDebugEngine.h"
 #import "../utils/managers/VMScriptManager.h"
 #include "../core/SystemCore.hpp"
@@ -25,6 +27,29 @@ static const uint64_t kVMChainHeapStart = 0x100000000ULL;
 static const uint64_t kVMChainHeapEnd = 0x800000000ULL;
 static const uint32_t kVMChainMaxOffset = 0x1000;
 static const NSInteger kVMChainMaxPerLevel = 20000;
+
+static BOOL VMParseU64Value(id raw, uint64_t *out) {
+  if ([raw isKindOfClass:[NSNumber class]]) {
+    if (out) *out = [(NSNumber *)raw unsignedLongLongValue];
+    return YES;
+  }
+  if (![raw isKindOfClass:[NSString class]]) return NO;
+  NSString *text = [(NSString *)raw stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (text.length == 0) return NO;
+  const char *cstr = text.UTF8String;
+  char *end = NULL;
+  NSString *lower = text.lowercaseString;
+  int base = 10;
+  if ([lower hasPrefix:@"0x"]) {
+    base = 0;
+  } else if ([lower rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"abcdef"]].location != NSNotFound) {
+    base = 16;
+  }
+  unsigned long long value = strtoull(cstr, &end, base);
+  if (end == cstr || (end && *end != '\0')) return NO;
+  if (out) *out = (uint64_t)value;
+  return YES;
+}
 
 #pragma mark - Helpers
 
@@ -262,6 +287,9 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
 
 - (void)vm_beginChainSearchAt:(uint64_t)addr
                        levels:(NSInteger)levels
+                    maxOffset:(uint32_t)maxOffset
+                  maxPerLevel:(NSInteger)maxPerLevel
+                     moduleName:(nullable NSString *)moduleName
                    completion:(void (^)(NSDictionary *result, NSError *error))completion;
 
 - (void)vm_collectHits;
@@ -269,6 +297,10 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
 - (NSDictionary *)vm_hitsPageFrom:(NSUInteger)startSeq;
 
 - (NSDictionary *)vm_pageOfResults:(NSUInteger)pageSize;
+
+- (NSDictionary *)vm_pageOfResultsFromOffset:(NSUInteger)offset
+                                    pageSize:(NSUInteger)pageSize
+                                    dataType:(VMDataType)dataType;
 
 - (NSDictionary *)vm_disassembleAt:(uint64_t)pc total:(NSUInteger)total error:(NSError **)err;
 
@@ -690,6 +722,271 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
            @"message" : message ?: @""};
 }
 
+- (NSDictionary *)searchExactWithValue:(NSString *)value
+                                   type:(NSString *)type
+                                 refine:(BOOL)refine
+                                  error:(NSError **)err {
+  VMDataType dataType = VMDataTypeUInt32;
+  NSInteger hexLen = -1;
+  if (!VMParseValueType(type, &dataType, &hexLen)) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument,
+                                   [NSString stringWithFormat:@"unsupported type: %@", type ?: @"(null)"]);
+    return nil;
+  }
+  if (hexLen > 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorUnsupported, @"hex search is not supported by the engine");
+    return nil;
+  }
+  if (![value isKindOfClass:[NSString class]] || value.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"value is required");
+    return nil;
+  }
+  return [self vm_searchWithMode:VMSearchModeExact
+                           fuzzy:VMFuzzyUnchanged
+                           value:value
+                            type:dataType
+                          isNext:refine
+                       condition:@"eq"
+                           error:err];
+}
+
+- (NSDictionary *)getSearchResultsWithOffset:(NSUInteger)offset
+                                       limit:(NSUInteger)limit
+                                    dataType:(nullable NSString *)typeName
+                                       error:(NSError **)err {
+  __block VMDataType overrideType = VMDataTypeUInt32;
+  BOOL hasOverride = NO;
+  if (typeName.length > 0) {
+    NSInteger hexLen = -1;
+    if (!VMParseValueType(typeName, &overrideType, &hexLen) || hexLen > 0) {
+      if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument,
+                                     [NSString stringWithFormat:@"unsupported type: %@", typeName]);
+      return nil;
+    }
+    hasOverride = YES;
+  }
+  NSUInteger pageSize = limit == 0 ? kVMSearchPageDefault : limit;
+  if (pageSize > kVMSearchPageCap) pageSize = kVMSearchPageCap;
+  if (![self vm_acquireOp:5.0]) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorTimeout, @"engine is busy with a long-running operation");
+    return nil;
+  }
+  __block NSDictionary *result = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    VMDataType useType = hasOverride ? overrideType : engine.currentDataType;
+    result = [self vm_pageOfResultsFromOffset:offset pageSize:pageSize dataType:useType];
+  }];
+  [self vm_releaseOp];
+  return result;
+}
+
+- (NSDictionary *)clearSearchWithError:(NSError **)err {
+  __block NSDictionary *result = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    [engine clearSession];
+    if ([engine hasFastFuzzySnapshot]) {
+      [engine clearFastFuzzySnapshot];
+    }
+    result = @{@"cleared" : @YES, @"total" : @(engine.resultCount)};
+  }];
+  (void)err;
+  return result;
+}
+
+- (NSDictionary *)searchNearbyWithValue:(NSString *)value
+                                   type:(NSString *)type
+                                  range:(uint64_t)range
+                                  error:(NSError **)err {
+  VMDataType dataType = VMDataTypeUInt32;
+  NSInteger hexLen = -1;
+  if (!VMParseValueType(type, &dataType, &hexLen) || hexLen > 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument,
+                                   [NSString stringWithFormat:@"unsupported type: %@", type ?: @"(null)"]);
+    return nil;
+  }
+  if (![value isKindOfClass:[NSString class]] || value.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"value is required");
+    return nil;
+  }
+  if (![self vm_acquireOp:kVMSearchTimeout]) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorTimeout, @"another long-running engine operation is in progress");
+    return nil;
+  }
+  __block NSUInteger count = 0;
+  __block NSString *message = nil;
+  dispatch_semaphore_t sema = dispatch_semaphore_create(0);
+  [[VMMemoryEngine shared] scanNearbyWithTarget:value
+                                       dataType:dataType
+                                          range:range
+                                     completion:^(NSUInteger resultCount, NSString *msg) {
+                                       count = resultCount;
+                                       message = [msg copy];
+                                       dispatch_semaphore_signal(sema);
+                                     }];
+  BOOL finished = VMWaitOnSemaphore(sema, kVMSearchTimeout);
+  [self vm_releaseOp];
+  if (!finished) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorTimeout, @"nearby search timed out");
+    return nil;
+  }
+  return @{@"type" : VMTypeName(dataType),
+           @"value" : value,
+           @"range" : @(range),
+           @"count" : @(count),
+           @"total" : @([VMMemoryEngine shared].resultCount),
+           @"message" : message ?: @""};
+}
+
+- (NSDictionary *)fuzzySearchWithAction:(NSString *)action
+                                   type:(NSString *)type
+                                  error:(NSError **)err {
+  VMDataType dataType = VMDataTypeUInt32;
+  NSInteger hexLen = -1;
+  if (!VMParseValueType(type, &dataType, &hexLen) || hexLen > 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument,
+                                   [NSString stringWithFormat:@"unsupported type: %@", type ?: @"(null)"]);
+    return nil;
+  }
+  NSString *normalized = [(action ?: @"") lowercaseString];
+  BOOL isInit = [normalized isEqualToString:@"init"];
+  VMFilterMode filterMode = VMFilterModeChanged;
+  if ([normalized isEqualToString:@"changed"]) {
+    filterMode = VMFilterModeChanged;
+  } else if ([normalized isEqualToString:@"unchanged"]) {
+    filterMode = VMFilterModeUnchanged;
+  } else if ([normalized isEqualToString:@"increased"]) {
+    filterMode = VMFilterModeIncreased;
+  } else if ([normalized isEqualToString:@"decreased"]) {
+    filterMode = VMFilterModeDecreased;
+  } else if (!isInit) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument,
+                                   @"action must be one of init|changed|unchanged|increased|decreased");
+    return nil;
+  }
+
+  if (![self vm_acquireOp:kVMSearchTimeout]) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorTimeout, @"another long-running engine operation is in progress");
+    return nil;
+  }
+  __block NSUInteger count = 0;
+  __block NSString *message = nil;
+  __block BOOL success = YES;
+  dispatch_semaphore_t sema = dispatch_semaphore_create(0);
+  VMMemoryEngine *engine = [VMMemoryEngine shared];
+  if (isInit) {
+    [engine fastFuzzyInitWithCompletion:^(BOOL initSuccess, NSString *msg, NSUInteger addressCount) {
+      success = initSuccess;
+      count = addressCount;
+      message = [msg copy];
+      dispatch_semaphore_signal(sema);
+    }];
+  } else {
+    [engine fastFuzzyFilterWithMode:filterMode
+                           dataType:dataType
+                         completion:^(NSUInteger resultCount, NSString *msg) {
+                           count = resultCount;
+                           message = [msg copy];
+                           dispatch_semaphore_signal(sema);
+                         }];
+  }
+  BOOL finished = VMWaitOnSemaphore(sema, kVMSearchTimeout);
+  [self vm_releaseOp];
+  if (!finished) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorTimeout, @"fuzzy search timed out");
+    return nil;
+  }
+  return @{@"action" : normalized,
+           @"type" : VMTypeName(dataType),
+           @"success" : @(success),
+           @"count" : @(count),
+           @"total" : @(engine.resultCount),
+           @"message" : message ?: @""};
+}
+
+- (NSDictionary *)searchSignatureWithPattern:(NSString *)pattern
+                                       module:(nullable NSString *)moduleName
+                                       offset:(NSUInteger)offset
+                                     dataType:(nullable NSString *)typeName
+                                        error:(NSError **)err {
+  if (![pattern isKindOfClass:[NSString class]] || pattern.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"pattern is required");
+    return nil;
+  }
+  __block VMDataType valueType = VMDataTypeUInt32;
+  BOOL hasValueType = NO;
+  if (typeName.length > 0) {
+    NSInteger hexLen = -1;
+    if (!VMParseValueType(typeName, &valueType, &hexLen) || hexLen > 0) {
+      if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument,
+                                     [NSString stringWithFormat:@"unsupported type: %@", typeName]);
+      return nil;
+    }
+    hasValueType = YES;
+  }
+  __block BOOL attached = NO;
+  [self vm_sync:^{ attached = [VMMemoryEngine shared].targetTask != MACH_PORT_NULL; }];
+  if (!attached) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+    return nil;
+  }
+  if (![self vm_acquireOp:kVMSearchTimeout]) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorTimeout, @"another long-running engine operation is in progress");
+    return nil;
+  }
+  __block NSArray<VMScanResultItem *> *matches = nil;
+  dispatch_semaphore_t sema = dispatch_semaphore_create(0);
+  VMMemoryEngine *engine = [VMMemoryEngine shared];
+  if (moduleName.length > 0) {
+    [engine fastScanSignature:pattern inModule:moduleName completion:^(NSArray<VMScanResultItem *> *results) {
+      matches = results ?: @[];
+      dispatch_semaphore_signal(sema);
+    }];
+  } else {
+    [engine scanSignature:pattern rangeStart:0 rangeEnd:0 completion:^(NSArray<VMScanResultItem *> *results) {
+      matches = results ?: @[];
+      dispatch_semaphore_signal(sema);
+    }];
+  }
+  BOOL finished = VMWaitOnSemaphore(sema, kVMSearchTimeout);
+  [self vm_releaseOp];
+  if (!finished) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorTimeout, @"signature scan timed out");
+    return nil;
+  }
+  NSArray<VMScanResultItem *> *results = matches ?: @[];
+  __block NSDictionary *out = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine2 = [VMMemoryEngine shared];
+    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
+    NSUInteger cap = 200;
+    for (VMScanResultItem *item in results) {
+      if (items.count >= cap) break;
+      uint64_t address = item.address + (uint64_t)offset;
+      NSMutableDictionary *entry = [NSMutableDictionary dictionary];
+      entry[@"address"] = VMHexString(address);
+      if (offset > 0) entry[@"match_address"] = VMHexString(item.address);
+      NSString *symbol = [engine2 symbolicateAddress:address];
+      if (symbol.length > 0) entry[@"symbol"] = symbol;
+      if (hasValueType) {
+        NSString *value = [engine2 readAddress:address type:valueType];
+        entry[@"type"] = VMTypeName(valueType);
+        entry[@"value"] = (value && ![value isEqualToString:@"? ?"] && ![value isEqualToString:@"(Null)"]) ? value : @"";
+      }
+      [items addObject:entry];
+    }
+    out = @{@"pattern" : pattern,
+            @"module" : moduleName ?: @"",
+            @"offset" : @(offset),
+            @"count" : @(results.count),
+            @"returned" : @(items.count),
+            @"truncated" : @(results.count > items.count),
+            @"items" : items};
+  }];
+  return out;
+}
+
 - (NSDictionary *)getSearchResultsWithLimit:(int)limit error:(NSError **)err {
   NSUInteger pageSize = limit <= 0 ? kVMSearchPageDefault : (NSUInteger)limit;
   if (pageSize > kVMSearchPageCap) pageSize = kVMSearchPageCap;
@@ -708,14 +1005,34 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
 
 - (NSDictionary *)vm_pageOfResults:(NSUInteger)pageSize {
   VMMemoryEngine *engine = [VMMemoryEngine shared];
+  return [self vm_pageOfResultsFromOffset:0 pageSize:pageSize dataType:engine.currentDataType];
+}
+
+- (NSDictionary *)vm_pageOfResultsFromOffset:(NSUInteger)offset
+                                    pageSize:(NSUInteger)pageSize
+                                    dataType:(VMDataType)dataType {
+  VMMemoryEngine *engine = [VMMemoryEngine shared];
   NSUInteger total = engine.resultCount;
   if (total == 0) {
-    return @{@"total" : @0, @"returned" : @0, @"items" : @[], @"next_offset" : @0};
+    return @{@"total" : @0,
+             @"returned" : @0,
+             @"offset" : @(offset),
+             @"items" : @[],
+             @"next_offset" : @(offset),
+             @"type" : VMTypeName(dataType)};
   }
-  VMDataType dataType = engine.currentDataType;
-  NSUInteger count = MIN(pageSize, total);
+  if (offset >= total) {
+    return @{@"total" : @(total),
+             @"returned" : @0,
+             @"offset" : @(offset),
+             @"items" : @[],
+             @"next_offset" : @(offset),
+             @"type" : VMTypeName(dataType)};
+  }
+  NSUInteger count = MIN(pageSize, total - offset);
   NSMutableArray<NSDictionary *> *items = [NSMutableArray arrayWithCapacity:count];
-  for (NSUInteger index = 0; index < count; index++) {
+  for (NSUInteger i = 0; i < count; i++) {
+    NSUInteger index = offset + i;
     VMScanResultItem *item = [engine getResultItemAtIndex:index dataType:dataType];
     if (!item) break;
     NSString *value = item.valueStr;
@@ -729,19 +1046,36 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
   }
   return @{@"total" : @(total),
            @"returned" : @(items.count),
+           @"offset" : @(offset),
            @"type" : VMTypeName(dataType),
            @"items" : items,
-           @"next_offset" : @(items.count)};
+           @"next_offset" : @(offset + items.count)};
 }
 
 #pragma mark - 指针链
 
 - (NSDictionary *)pointerChainFrom:(uint64_t)addr depth:(int)depth error:(NSError **)err {
-  if (addr < 0x10000) {
+  NSInteger levels = depth <= 0 ? 3 : MIN((NSInteger)depth, 8);
+  return [self searchPointerChainsWithTargetAddress:addr
+                                           maxDepth:(int)levels
+                                          maxOffset:kVMChainMaxOffset
+                                         maxResults:0
+                                         moduleName:nil
+                                              error:err];
+}
+
+- (NSDictionary *)searchPointerChainsWithTargetAddress:(uint64_t)target
+                                               maxDepth:(int)maxDepth
+                                              maxOffset:(uint32_t)maxOffset
+                                             maxResults:(NSUInteger)maxResults
+                                             moduleName:(nullable NSString *)moduleName
+                                                  error:(NSError **)err {
+  if (target < 0x10000) {
     if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"target address is invalid");
     return nil;
   }
-  NSInteger levels = depth <= 0 ? 3 : MIN((NSInteger)depth, 8);
+  NSInteger levels = maxDepth <= 0 ? 3 : MIN((NSInteger)maxDepth, 8);
+  uint32_t effectiveOffset = maxOffset > 0 ? maxOffset : kVMChainMaxOffset;
   if (![self vm_acquireOp:kVMChainTimeout]) {
     if (err) *err = VMAdapterError(VMCoreAdapterErrorTimeout, @"another long-running engine operation is in progress");
     return nil;
@@ -750,8 +1084,11 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
   __block NSError *failure = nil;
   dispatch_semaphore_t sema = dispatch_semaphore_create(0);
   dispatch_async(_workQueue, ^{
-    [self vm_beginChainSearchAt:addr
+    [self vm_beginChainSearchAt:target
                          levels:levels
+                      maxOffset:effectiveOffset
+                    maxPerLevel:kVMChainMaxPerLevel
+                     moduleName:moduleName
                      completion:^(NSDictionary *chainResult, NSError *chainError) {
                        result = chainResult;
                        failure = chainError;
@@ -773,18 +1110,150 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
     if (err) *err = failure;
     return nil;
   }
+  if (!result) return nil;
+  NSMutableDictionary *finalResult = [result mutableCopy];
+  finalResult[@"max_offset"] = VMHexString(effectiveOffset);
+  finalResult[@"max_results"] = @(maxResults);
+  NSArray *chains = finalResult[@"chains"];
+  if (maxResults > 0 && chains.count > maxResults) {
+    finalResult[@"chains"] = [chains subarrayWithRange:NSMakeRange(0, maxResults)];
+    finalResult[@"truncated"] = @YES;
+  } else {
+    finalResult[@"truncated"] = @NO;
+  }
+  finalResult[@"chain_count"] = @([finalResult[@"chains"] count]);
+  return finalResult;
+}
+
+- (NSDictionary *)resolvePointerChainWithModule:(nullable NSString *)moduleName
+                                    baseAddress:(nullable NSString *)baseAddress
+                                        offsets:(NSArray *)offsets
+                                       dataType:(nullable NSString *)typeName
+                                          error:(NSError **)err {
+  VMDataType dataType = VMDataTypeInt32;
+  NSInteger hexLen = -1;
+  if (typeName.length > 0) {
+    if (!VMParseValueType(typeName, &dataType, &hexLen)) {
+      if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument,
+                                     [NSString stringWithFormat:@"unsupported type: %@", typeName]);
+      return nil;
+    }
+    if (hexLen > 0) dataType = VMDataTypeUInt64;
+  }
+
+  if (![offsets isKindOfClass:[NSArray class]] || offsets.count == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"offsets must be a non-empty array");
+    return nil;
+  }
+  NSMutableArray<NSNumber *> *chainOffsets = [NSMutableArray arrayWithCapacity:offsets.count];
+  for (id raw in offsets) {
+    uint64_t value = 0;
+    if (!VMParseU64Value(raw, &value)) {
+      if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"offsets must contain hex/decimal integers");
+      return nil;
+    }
+    [chainOffsets addObject:@(value)];
+  }
+
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    uint64_t base = 0;
+    NSString *trimmedModule = [moduleName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (baseAddress.length > 0) {
+      if (!VMParseU64Value(baseAddress, &base) || base == 0) {
+        failure = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"baseAddress is invalid");
+        return;
+      }
+    } else if (trimmedModule.length > 0) {
+      base = [engine findModuleBaseAddress:trimmedModule];
+      if (base == 0) {
+        [engine loadRemoteModules];
+        base = [engine findModuleBaseAddress:trimmedModule];
+      }
+      if (base == 0) {
+        failure = VMAdapterError(VMCoreAdapterErrorNotFound,
+                                 [NSString stringWithFormat:@"module not found: %@", trimmedModule]);
+        return;
+      }
+    } else {
+      failure = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"moduleName or baseAddress is required");
+      return;
+    }
+
+    uint64_t resolved = [engine resolvePointerChain:base offsets:chainOffsets];
+    if (resolved == 0) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotFound,
+                               [NSString stringWithFormat:@"pointer chain resolved to null (base=0x%llx)",
+                                                          (unsigned long long)base]);
+      return;
+    }
+    NSString *value = nil;
+    if (dataType == VMDataTypeString) {
+      value = [engine readStringAtAddress:resolved encoding:VMStringEncodingUTF8 maxBytes:kVMReadStringMaxBytes];
+    } else {
+      value = [engine readAddress:resolved type:dataType];
+      if ([value isEqualToString:@"(Null)"] || [value isEqualToString:@"? ?"]) value = nil;
+    }
+    if (!value) {
+      failure = VMAdapterError(VMCoreAdapterErrorEngineFailure,
+                               [NSString stringWithFormat:@"read failed at resolved address %@", VMHexString(resolved)]);
+      return;
+    }
+    NSData *raw = [engine readRawMemory:resolved length:VMSizeForType(dataType)];
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    out[@"module"] = trimmedModule ?: @"";
+    out[@"base"] = VMHexString(base);
+    out[@"offsets"] = chainOffsets;
+    out[@"address"] = VMHexString(resolved);
+    out[@"type"] = VMTypeName(dataType);
+    out[@"value"] = value;
+    out[@"hex"] = raw ? ([engine hexStringFromData:raw] ?: @"") : @"";
+    result = out;
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
   return result;
 }
 
 - (void)vm_beginChainSearchAt:(uint64_t)addr
                        levels:(NSInteger)levels
+                    maxOffset:(uint32_t)maxOffset
+                  maxPerLevel:(NSInteger)maxPerLevel
+                     moduleName:(nullable NSString *)moduleName
                    completion:(void (^)(NSDictionary *result, NSError *error))completion {
   VMMemoryEngine *engine = [VMMemoryEngine shared];
   if (engine.targetTask == MACH_PORT_NULL) {
     completion(nil, VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached"));
     return;
   }
-  VMModuleInfo *selected = [self vm_moduleInfoForAddress:addr];
+  VMModuleInfo *selected = nil;
+  if (moduleName.length > 0) {
+    NSString *targetName = [moduleName lastPathComponent];
+    for (VMModuleInfo *module in [engine loadRemoteModules]) {
+      NSString *moduleShort = [module.name lastPathComponent];
+      if ([moduleShort isEqualToString:targetName] ||
+          [module.name isEqualToString:moduleName] ||
+          [module.path isEqualToString:moduleName]) {
+        selected = module;
+        break;
+      }
+    }
+    if (!selected) {
+      completion(nil, VMAdapterError(VMCoreAdapterErrorNotFound,
+                                     [NSString stringWithFormat:@"anchor module not found: %@", moduleName]));
+      return;
+    }
+  } else {
+    selected = [self vm_moduleInfoForAddress:addr];
+  }
   uint64_t baseStart = selected ? selected.loadAddress : kVMChainHeapStart;
   uint64_t baseEnd = selected ? (baseStart + selected.size) : kVMChainHeapEnd;
 
@@ -800,8 +1269,8 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
                             baseStart:baseStart
                               baseEnd:baseEnd
                             maxLevels:levels
-                          maxPerLevel:kVMChainMaxPerLevel
-                            maxOffset:kVMChainMaxOffset
+                          maxPerLevel:maxPerLevel
+                            maxOffset:maxOffset
                         selectedModule:selected
                          progressBlock:^(NSInteger level, NSUInteger found) {
                          }
@@ -1017,6 +1486,93 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
   return result;
 }
 
+- (NSDictionary *)saveRVAPatchWithModule:(NSString *)moduleName
+                                   offset:(uint64_t)offset
+                                 patchHex:(NSString *)patchHex
+                              originalHex:(nullable NSString *)originalHex
+                                     note:(NSString *)note
+                                 applyNow:(BOOL)applyNow
+                                    error:(NSError **)err {
+  NSString *trimmedModule = [moduleName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (trimmedModule.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"moduleName is required");
+    return nil;
+  }
+  NSString *cleanPatch = [(patchHex ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (cleanPatch.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"patchHex is required");
+    return nil;
+  }
+  NSString *cleanNote = [(note ?: @"") stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (cleanNote.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"note is required");
+    return nil;
+  }
+  // 先判定越狱状态：非越狱/巨魔 applyNow=YES 明确 Unsupported，不触达 mach_vm_protect。
+  BOOL jailbroken = [[VMMemoryEngine shared] isDeviceJailbroken];
+  if (applyNow && !jailbroken) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorUnsupported,
+                                   @"applyNow is unavailable in current environment (requires jailbreak)");
+    return nil;
+  }
+
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (applyNow && engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    VMRVAPatch *patch = [[VMRVAPatch alloc] init];
+    patch.moduleName = trimmedModule;
+    patch.offset = offset;
+    patch.patchHex = cleanPatch;
+    patch.originalHex = originalHex ?: @"";
+    patch.note = cleanNote;
+    patch.isOn = applyNow;
+    patch.author = @"VansonMod MCP";
+    patch.createdAt = [[NSDate date] timeIntervalSince1970];
+    patch.bundleID = engine.currentBundleID ?: @"";
+    patch.appName = engine.currentProcessName ?: @"";
+    if (!engine.rvaPatches) engine.rvaPatches = [NSMutableArray array];
+    [engine.rvaPatches addObject:patch];
+
+    BOOL persisted = NO;
+    if (engine.currentBundleID.length > 0) {
+      [engine saveRVAPatches];
+      persisted = YES;
+    }
+    BOOL applied = NO;
+    if (applyNow) {
+      NSString *offsetHex = [NSString stringWithFormat:@"%llx", (unsigned long long)offset];
+      if (![[VMScriptManager shared] patchRVA:trimmedModule offset:offsetHex patchHex:cleanPatch]) {
+        [engine.rvaPatches removeObject:patch];
+        if (persisted) [engine saveRVAPatches];
+        failure = VMAdapterError(VMCoreAdapterErrorEngineFailure,
+                                 [NSString stringWithFormat:@"RVA patch apply failed: %@+0x%@", trimmedModule, offsetHex]);
+        return;
+      }
+      applied = YES;
+    }
+    result = @{@"module" : trimmedModule,
+               @"offset" : VMHexString(offset),
+               @"patch_hex" : cleanPatch,
+               @"original_hex" : patch.originalHex ?: @"",
+               @"note" : cleanNote,
+               @"apply_now" : @(applyNow),
+               @"applied" : @(applied),
+               @"saved" : @YES,
+               @"persisted" : @(persisted),
+               @"toolbox_count" : @(engine.rvaPatches.count)};
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
+}
+
 - (NSDictionary *)symbolicateAddress:(uint64_t)addr error:(NSError **)err {
   __block NSDictionary *result = nil;
   __block NSError *failure = nil;
@@ -1135,6 +1691,47 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
   return result;
 }
 
+- (NSDictionary *)clearWatchpointAtSlot:(NSInteger)slot error:(NSError **)err {
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    VMDebugEngine *debug = [VMDebugEngine shared];
+    if (slot < 0 || (uint32_t)slot >= debug.maxSlots) {
+      failure = VMAdapterError(VMCoreAdapterErrorInvalidArgument,
+                               [NSString stringWithFormat:@"slot index %ld out of range 0..%u",
+                                                          (long)slot, debug.maxSlots - 1]);
+      return;
+    }
+    uint32_t index = (uint32_t)slot;
+    if (![debug isSlotActive:index]) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotFound,
+                               [NSString stringWithFormat:@"watchpoint slot %ld is not active", (long)slot]);
+      return;
+    }
+    uint64_t address = [debug slotAddress:index];
+    if (![debug removeWatchpoint:index]) {
+      failure = VMAdapterError(VMCoreAdapterErrorEngineFailure,
+                               [NSString stringWithFormat:@"failed to remove watchpoint slot %ld", (long)slot]);
+      return;
+    }
+    result = @{@"slot" : @(index),
+               @"address" : VMHexString(address),
+               @"cleared" : @1,
+               @"active_slots" : @(debug.activeCount),
+               @"max_slots" : @(debug.maxSlots)};
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
+}
+
 - (NSDictionary *)vm_removeWatchpointAt:(uint64_t)addr error:(NSError **)err {
   VMMemoryEngine *engine = [VMMemoryEngine shared];
   if (engine.targetTask == MACH_PORT_NULL) {
@@ -1171,6 +1768,30 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
     }
     [self vm_collectHits];
     result = [self vm_hitsPageFrom:startSeq];
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)clearAllWatchpointsWithError:(NSError **)err {
+  __block NSDictionary *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    VMDebugEngine *debug = [VMDebugEngine shared];
+    NSUInteger previous = debug.activeCount;
+    [debug removeAllWatchpoints];
+    [self vm_resetHitState];
+    result = @{@"cleared" : @(previous),
+               @"active_slots" : @(debug.activeCount),
+               @"max_slots" : @(debug.maxSlots)};
   }];
   if (failure) {
     if (err) *err = failure;
@@ -1276,6 +1897,63 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
     @"search_range_end" : VMHexString(engine.searchRangeEnd),
     @"result_count" : @(engine.resultCount),
   };
+}
+
+- (NSDictionary *)processContextWithError:(NSError **)err {
+  __block NSDictionary *result = nil;
+  [self vm_sync:^{
+    NSMutableDictionary *context = [[self vm_environmentSnapshot] mutableCopy];
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    context[@"main_module_base"] = VMHexString(engine.mainModuleAddress);
+    context[@"result_count"] = @(engine.resultCount);
+    result = [context copy];
+  }];
+  VMLockEngine *lockEngine = [VMLockEngine shared];
+  NSMutableDictionary *context = [result mutableCopy];
+  context[@"lock_count"] = @(lockEngine.activeLockCount);
+  context[@"lock_running"] = @(lockEngine.isRunning);
+  (void)err;
+  return [context copy];
+}
+
+- (NSNumber *)moduleBaseAddressForModule:(NSString *)moduleName error:(NSError **)err {
+  NSString *trimmed = [moduleName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (trimmed.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"module name is required");
+    return nil;
+  }
+  __block NSNumber *result = nil;
+  __block NSError *failure = nil;
+  [self vm_sync:^{
+    VMMemoryEngine *engine = [VMMemoryEngine shared];
+    if (engine.targetTask == MACH_PORT_NULL) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+      return;
+    }
+    uint64_t base = [engine findModuleBaseAddress:trimmed];
+    if (base == 0) {
+      NSArray<VMModuleInfo *> *modules = [engine loadRemoteModules];
+      for (VMModuleInfo *module in modules) {
+        if ([module.name hasSuffix:trimmed] ||
+            [[module.name lastPathComponent] isEqualToString:[trimmed lastPathComponent]] ||
+            [module.path isEqualToString:trimmed]) {
+          base = module.loadAddress;
+          break;
+        }
+      }
+    }
+    if (base == 0) {
+      failure = VMAdapterError(VMCoreAdapterErrorNotFound,
+                               [NSString stringWithFormat:@"module not found: %@", trimmed]);
+      return;
+    }
+    result = @(base);
+  }];
+  if (failure) {
+    if (err) *err = failure;
+    return nil;
+  }
+  return result;
 }
 
 - (NSDictionary *)listModulesWithError:(NSError **)err {
@@ -1407,6 +2085,58 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
   }
   NSString *text = output ?: @"";
   return @{@"log" : text, @"length" : @(text.length)};
+}
+
+#pragma mark - 锁定
+
+- (NSDictionary *)lockMemoryValueAt:(uint64_t)address
+                              value:(NSString *)value
+                               type:(NSString *)type
+                               note:(nullable NSString *)note
+                              error:(NSError **)err {
+  if (address == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"address is invalid");
+    return nil;
+  }
+  VMDataType dataType = VMDataTypeInt32;
+  NSInteger hexLen = -1;
+  if (!VMParseValueType(type, &dataType, &hexLen) || hexLen > 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument,
+                                   [NSString stringWithFormat:@"unsupported type: %@", type ?: @"(null)"]);
+    return nil;
+  }
+  NSString *text = [value isKindOfClass:[NSString class]] ? value : nil;
+  if (text.length == 0) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorInvalidArgument, @"value is required");
+    return nil;
+  }
+  __block BOOL attached = NO;
+  [self vm_sync:^{ attached = [VMMemoryEngine shared].targetTask != MACH_PORT_NULL; }];
+  if (!attached) {
+    if (err) *err = VMAdapterError(VMCoreAdapterErrorNotAttached, @"no process attached");
+    return nil;
+  }
+
+  // VMLockEngine#startEngine 使用 UIApplication 后台任务，必须在主线程执行。
+  __block NSDictionary *result = nil;
+  dispatch_block_t work = ^{
+    VMLockEngine *lockEngine = [VMLockEngine shared];
+    [lockEngine addAddressLock:address value:text type:(int)dataType note:note ?: @""];
+    [lockEngine startEngine];
+    result = @{@"address" : VMHexString(address),
+               @"value" : text,
+               @"type" : VMTypeName(dataType),
+               @"note" : note ?: @"",
+               @"active_locks" : @(lockEngine.activeLockCount),
+               @"lock_running" : @(lockEngine.isRunning),
+               @"ok" : @YES};
+  };
+  if ([NSThread isMainThread]) {
+    work();
+  } else {
+    dispatch_sync(dispatch_get_main_queue(), work);
+  }
+  return result;
 }
 
 @end
