@@ -3,6 +3,7 @@
 #import "VMAgentSettings.h"
 #import "VMDesktopLog.h"
 #import "VMJSONRPC.h"
+#import "VMLANAddress.h"
 #import "VMMCPProtocol.h"
 #import "VMToolRegistry.h"
 
@@ -289,11 +290,20 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   }
   if (self.isRunning) return;
   (void)token;
-  NSString *effectiveToken = [self vm_effectiveToken];
-  if (effectiveToken.length == 0) return;
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
+  if (!settings.mcpEnabled) {
+    [self vm_recordError:@"MCP server is disabled in settings"];
+    return;
+  }
+  // Bearer 开启时要求可用 Token；关闭时跳过 Keychain 读取/生成，允许无 Token 启动（绝不写入空 Token）。
+  if (settings.mcpBearerAuthEnabled) {
+    NSString *effectiveToken = [self vm_effectiveToken];
+    if (effectiveToken.length == 0) return;
+  }
 
+  BOOL loopbackOnly = settings.mcpLoopbackOnly;
   int boundPort = port;
-  int fd = [self vm_listenSocketOnPort:port boundPort:&boundPort];
+  int fd = [self vm_listenSocketOnPort:port loopbackOnly:loopbackOnly boundPort:&boundPort];
   if (fd < 0) return;
 
   [VMToolRegistry setup];
@@ -308,17 +318,19 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   [_stateLock unlock];
   [self vm_clearSessions];
 
-  NSString *defaultVersion = [VMAgentSettings sharedSettings].mcpProtocolVersion;
+  NSString *defaultVersion = settings.mcpProtocolVersion;
+  NSString *bindHost = loopbackOnly ? @"127.0.0.1" : @"0.0.0.0";
   [[VMDesktopLog shared] logChannel:@"MCP"
-                             format:@"协作服务已启动 http://127.0.0.1:%d/mcp · 支持 MCP %@（默认 %@）· 仅限本机",
-                                    boundPort, [VMMCPProtocol supportedVersionsDescription], defaultVersion];
+                             format:@"协作服务已启动 http://%@:%d/mcp · 支持 MCP %@（默认 %@）· %@",
+                                    bindHost, boundPort, [VMMCPProtocol supportedVersionsDescription], defaultVersion,
+                                    loopbackOnly ? @"仅限本机回环" : @"LAN 已开启（Origin 仅允许本机 LAN IP）"];
   int listenFD = fd;
   dispatch_async(_acceptQueue, ^{
     [self vm_acceptLoop:listenFD];
   });
 }
 
-/// 返回可用 token；未开启或 Keychain 不可用时记录原因并返回 nil。
+/// 返回可用 token；Bearer 开启但 Keychain 不可用时记录原因并返回 nil（关闭鉴权路径不会调用）。
 - (NSString *)vm_effectiveToken {
   VMAgentSettings *settings = [VMAgentSettings sharedSettings];
   if (!settings.mcpEnabled) {
@@ -337,8 +349,9 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   return token;
 }
 
-/// 仅绑定 127.0.0.1；失败返回 -1 并记录 lastError。
-- (int)vm_listenSocketOnPort:(int)port boundPort:(int *)boundPort {
+/// loopbackOnly=YES 绑定 127.0.0.1；NO 绑定 0.0.0.0（LAN）；失败返回 -1 并记录 lastError。
+- (int)vm_listenSocketOnPort:(int)port loopbackOnly:(BOOL)loopbackOnly boundPort:(int *)boundPort {
+  NSString *bindHost = loopbackOnly ? @"127.0.0.1" : @"0.0.0.0";
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     [self vm_recordError:@"socket() failed"];
@@ -351,13 +364,13 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   memset(&address, 0, sizeof(address));
   address.sin_family = AF_INET;
   address.sin_port = htons((uint16_t)port);
-  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  address.sin_addr.s_addr = htonl(loopbackOnly ? INADDR_LOOPBACK : INADDR_ANY);
 
   if (bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0 || listen(fd, 16) != 0) {
     int savedErrno = errno;
     close(fd);
-    [self vm_recordError:[NSString stringWithFormat:@"bind/listen failed on 127.0.0.1:%d (errno %d)",
-                                                    port, savedErrno]];
+    [self vm_recordError:[NSString stringWithFormat:@"bind/listen failed on %@:%d (errno %d)",
+                                                    bindHost, port, savedErrno]];
     return -1;
   }
   socklen_t addressLength = sizeof(address);
@@ -733,12 +746,15 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
 }
 
 - (BOOL)vm_isAuthorized:(NSString *)header {
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
+  // Bearer 关闭：跳过 Authorization 校验且不读 Keychain；Origin 校验仍在其之前执行。
+  if (!settings.mcpBearerAuthEnabled) return YES;
   if (![header isKindOfClass:[NSString class]]) return NO;
   NSString *prefix = @"Bearer ";
   if (![header hasPrefix:prefix]) return NO;
   NSString *presented = [header substringFromIndex:prefix.length];
   // 实时读 Keychain：Token 重新生成后旧 Token 立即失效，不做启动时 Token 回退。
-  NSString *expected = [VMAgentSettings sharedSettings].mcpBearerToken;
+  NSString *expected = settings.mcpBearerToken;
   if (expected.length == 0) return NO;
   return VMConstantTimeEqual(presented, expected);
 }
@@ -750,7 +766,13 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   NSString *scheme = url.scheme.lowercaseString;
   if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) return NO;
   NSString *host = url.host.lowercaseString;
-  return [host isEqualToString:@"127.0.0.1"] || [host isEqualToString:@"localhost"];
+  if (host.length == 0) return NO;
+  if ([host isEqualToString:@"127.0.0.1"] || [host isEqualToString:@"localhost"]) return YES;
+  // LAN 开启：仅允许本机当前 LAN IP 作为 Origin；同网段其他 IP、公网 IP、域名一律 403。
+  if (![VMAgentSettings sharedSettings].mcpLoopbackOnly) {
+    return [VMLANAddress isLocalLANIPv4:host];
+  }
+  return NO;
 }
 
 #pragma mark - JSON-RPC 处理

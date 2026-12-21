@@ -215,6 +215,8 @@ static NSString *VMCEDescribeCommand(uint8_t command) {
     return;
   }
 
+  BOOL loopbackOnly = [VMAgentSettings sharedSettings].ceLoopbackOnly;
+  NSString *bindHost = loopbackOnly ? @"127.0.0.1" : @"0.0.0.0";
   int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     [_stateLock unlock];
@@ -228,14 +230,14 @@ static NSString *VMCEDescribeCommand(uint8_t command) {
   memset(&address, 0, sizeof(address));
   address.sin_family = AF_INET;
   address.sin_port = htons((uint16_t)port);
-  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  address.sin_addr.s_addr = htonl(loopbackOnly ? INADDR_LOOPBACK : INADDR_ANY);
 
   if (bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0 || listen(fd, 16) != 0) {
     int savedErrno = errno;
     close(fd);
     [_stateLock unlock];
-    [self vm_recordError:[NSString stringWithFormat:@"bind/listen failed on 127.0.0.1:%d (errno %d)",
-                                                    port, savedErrno]];
+    [self vm_recordError:[NSString stringWithFormat:@"bind/listen failed on %@:%d (errno %d)",
+                                                    bindHost, port, savedErrno]];
     return;
   }
   socklen_t addressLength = sizeof(address);
@@ -254,8 +256,9 @@ static NSString *VMCEDescribeCommand(uint8_t command) {
   [_stateLock unlock];
 
   [[VMDesktopLog shared] logChannel:@"CE"
-                             format:@"调试服务已启动 监听 127.0.0.1:%d · ceserver v6 · ARM64 · 仅限 USB 本机",
-                                    actualPort];
+                             format:@"调试服务已启动 监听 %@:%d · ceserver v6 · ARM64 · %@",
+                                    bindHost, actualPort,
+                                    loopbackOnly ? @"仅限 USB 本机" : @"LAN 已开启（无令牌校验，仅限可信网络）"];
   int listenFD = fd;
   dispatch_async(_acceptQueue, ^{
     [self vm_acceptLoop:listenFD];

@@ -3,6 +3,7 @@
 #import "../Agent/VMAgentConfigExporter.h"
 #import "../Agent/VMAgentSettings.h"
 #import "../Agent/VMMCPProtocol.h"
+#import "../Agent/VMLANAddress.h"
 #import "../Agent/VMMCPServer.h"
 #import "../Agent/VMToolRegistry.h"
 #import "../Agent/VMDesktopLog.h"
@@ -24,6 +25,7 @@
 @property (nonatomic, strong) UISwitch *ceWriteSwitch;
 @property (nonatomic, strong) UITextField *cePortField;
 @property (nonatomic, strong) UILabel *ceNoteLabel;
+@property (nonatomic, strong) UILabel *ceLanWarningLabel;
 
 @property (nonatomic, strong) UILabel *mcpStatusLabel;
 @property (nonatomic, strong) UILabel *mcpEndpointLabel;
@@ -46,6 +48,7 @@
 @property (nonatomic, strong) UILabel *configHintLabel;
 @property (nonatomic, strong) UILabel *endpointVisibilityLabel;
 @property (nonatomic, strong) UILabel *mcpNoteLabel;
+@property (nonatomic, strong) UILabel *mcpLanWarningLabel;
 
 @property (nonatomic, strong) UITextView *logTextView;
 @property (nonatomic, strong) UIButton *logCopyButton;
@@ -60,6 +63,15 @@
 - (void)vm_rebuildConfigFormatMenu;
 - (void)vm_refreshExportUI;
 - (void)vm_refreshStatus;
+- (void)vm_refreshEndpointVisibilityLabel;
+- (UILabel *)vm_makeWarningLabel;
+- (void)vm_applyCELANEnabled:(BOOL)lanEnabled;
+- (void)vm_applyMCPLANEnabled:(BOOL)lanEnabled;
+- (void)vm_applyMCPBearerAuthEnabled:(BOOL)authEnabled;
+- (void)vm_presentConfirmationWithTitle:(NSString *)title
+                                 message:(NSString *)message
+                            confirmTitle:(NSString *)confirmTitle
+                               onConfirm:(void (^)(void))onConfirm;
 - (void)vm_showAlertWithTitle:(NSString *)title message:(NSString *)message;
 - (void)vm_flashButton:(UIButton *)button
                  title:(NSString *)title
@@ -349,6 +361,18 @@
   self.mcpNoteLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
   self.mcpNoteLabel.textColor = [UIColor tertiaryLabelColor];
   self.mcpNoteLabel.numberOfLines = 0;
+
+  self.ceLanWarningLabel = [self vm_makeWarningLabel];
+  self.mcpLanWarningLabel = [self vm_makeWarningLabel];
+}
+
+- (UILabel *)vm_makeWarningLabel {
+  UILabel *label = [[UILabel alloc] init];
+  label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+  label.textColor = [UIColor systemRedColor];
+  label.numberOfLines = 0;
+  label.hidden = YES;
+  return label;
 }
 
 - (UIStackView *)vm_buildCETabStack {
@@ -372,6 +396,7 @@
     [self vm_rowWithTitle:@"仅限 USB 本机监听 (127.0.0.1)" control:self.ceLoopbackSwitch],
     [self vm_rowWithTitle:@"允许远程写入" control:self.ceWriteSwitch],
     [self vm_rowWithTitle:@"监听端口" control:self.cePortField],
+    self.ceLanWarningLabel,
     self.ceNoteLabel,
   ]];
   stack.axis = UILayoutConstraintAxisVertical;
@@ -426,6 +451,7 @@
     [self vm_rowWithTitle:@"Agent 格式" control:self.configFormatButton],
     self.configHintLabel,
     self.endpointVisibilityLabel,
+    self.mcpLanWarningLabel,
     self.mcpNoteLabel,
   ]];
   stack.axis = UILayoutConstraintAxisVertical;
@@ -540,6 +566,9 @@
 
 /// 轻量状态刷新（主队列定时器调用）：仅更新真实监听状态、计数、端点与按钮标题，不读 Keychain。
 - (void)vm_refreshStatus {
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
+  NSString *lanIP = [VMLANAddress primaryLANIPv4Address];
+
   VMCEServer *ceServer = [VMCEServer shared];
   int cePort = [self vm_currentCEPort];
   if (ceServer.isRunning) {
@@ -556,16 +585,33 @@
     self.ceStatusLabel.textColor = [UIColor secondaryLabelColor];
     [self.ceToggleButton setTitle:@"启动 CE 调试服务" forState:UIControlStateNormal];
   }
-  self.ceEndpointLabel.text = [NSString stringWithFormat:@"USB ▸ 127.0.0.1:%d\nLAN ▸ 未开启（仅限 USB）", cePort];
-  self.ceNoteLabel.text = [NSString stringWithFormat:
-      @"仅限 USB 本机监听 (127.0.0.1)。PC 端先执行 iproxy %d %d（Android 环境：adb forward tcp:%d tcp:%d），"
-      @"CE 选 Network 连接 127.0.0.1:%d。写入默认关闭；断点/调试寄存器类命令在非越狱环境会明确返回不支持。",
-      cePort, cePort, cePort, cePort, cePort];
+  if (!settings.ceLoopbackOnly) {
+    NSString *lanEndpoint = lanIP.length > 0
+        ? [NSString stringWithFormat:@"%@:%d", lanIP, cePort]
+        : @"未获取到局域网 IP";
+    self.ceEndpointLabel.text = [NSString stringWithFormat:@"USB ▸ 127.0.0.1:%d\nLAN ▸ %@", cePort, lanEndpoint];
+    self.ceLanWarningLabel.hidden = NO;
+    self.ceLanWarningLabel.textColor = [UIColor systemRedColor];
+    self.ceLanWarningLabel.text = @"警告：LAN 已开启，CE 协议无 Bearer 令牌校验，局域网内任何设备均可连接；"
+                                   @"写入/断点仍受「允许远程写入」与越狱条件限制，请仅在可信网络使用。";
+    self.ceNoteLabel.text = [NSString stringWithFormat:
+        @"LAN 已开启（绑定 0.0.0.0）：局域网设备可用 CE 连接 %@:%d；USB 回环仍可用 127.0.0.1:%d。"
+        @"写入默认关闭；断点/调试寄存器类命令在非越狱环境会明确返回不支持。",
+        lanIP.length > 0 ? lanIP : @"<LAN_IP>", cePort, cePort];
+  } else {
+    self.ceEndpointLabel.text = [NSString stringWithFormat:@"USB ▸ 127.0.0.1:%d\nLAN ▸ 未开启（仅限 USB）", cePort];
+    self.ceLanWarningLabel.hidden = YES;
+    self.ceLanWarningLabel.text = @"";
+    self.ceNoteLabel.text = [NSString stringWithFormat:
+        @"仅限 USB 本机监听 (127.0.0.1)。PC 端先执行 iproxy %d %d（Android 环境：adb forward tcp:%d tcp:%d），"
+        @"CE 选 Network 连接 127.0.0.1:%d。写入默认关闭；断点/调试寄存器类命令在非越狱环境会明确返回不支持。",
+        cePort, cePort, cePort, cePort, cePort];
+  }
 
   VMMCPServer *mcpServer = [VMMCPServer shared];
   int mcpPort = [self vm_currentMCPPort];
   NSUInteger toolCount = [[VMToolRegistry shared] listMCPTools].count;
-  NSString *defaultProtocol = [VMMCPProtocol normalizedVersion:[VMAgentSettings sharedSettings].mcpProtocolVersion];
+  NSString *defaultProtocol = [VMMCPProtocol normalizedVersion:settings.mcpProtocolVersion];
   NSString *baseStatus = [NSString stringWithFormat:@"PRO · 默认协议版本 MCP %@ · TOOLS %lu · REQ %llu",
                                                      defaultProtocol,
                                                      (unsigned long)toolCount,
@@ -583,13 +629,60 @@
     self.mcpStatusLabel.textColor = [UIColor secondaryLabelColor];
     [self.mcpToggleButton setTitle:@"启动 MCP 协作服务" forState:UIControlStateNormal];
   }
-  self.mcpEndpointLabel.text = [NSString stringWithFormat:@"USB ▸ http://127.0.0.1:%d/mcp\nLAN ▸ 未开启", mcpPort];
-  self.mcpNoteLabel.text = @"服务仅绑定 127.0.0.1；Token 存于 Keychain，重新生成后旧 Token 立即失效；"
-                           @"修改端口时若服务在运行会自动重启；写入与断点类工具需开启上方开关后才可见可用。"
-                           @"「默认协议版本」仅用于客户端 initialize 未传 protocolVersion 时的协商，实际协商以 initialize 回显为准；"
-                           @"支持 2024-11-05 / 2025-06-18 / 2025-11-25（2025-06-18 起工具对象结果附带 structuredContent）；"
-                           @"Accept 含 text/event-stream 时返回 SSE。";
-  self.endpointVisibilityLabel.text = [VMAgentConfigExporter loopbackVisibilityHintForPort:mcpPort];
+
+  BOOL mcpLAN = !settings.mcpLoopbackOnly;
+  BOOL authOn = settings.mcpBearerAuthEnabled;
+  if (mcpLAN) {
+    NSString *lanEndpoint = lanIP.length > 0
+        ? [NSString stringWithFormat:@"http://%@:%d/mcp", lanIP, mcpPort]
+        : @"未获取到局域网 IP";
+    self.mcpEndpointLabel.text = [NSString stringWithFormat:@"USB ▸ http://127.0.0.1:%d/mcp\nLAN ▸ %@", mcpPort, lanEndpoint];
+  } else {
+    self.mcpEndpointLabel.text = [NSString stringWithFormat:@"USB ▸ http://127.0.0.1:%d/mcp\nLAN ▸ 未开启", mcpPort];
+  }
+  if (mcpLAN && !authOn) {
+    self.mcpLanWarningLabel.hidden = NO;
+    self.mcpLanWarningLabel.textColor = [UIColor systemRedColor];
+    self.mcpLanWarningLabel.text = @"警告：已开启 LAN 且关闭 Bearer 鉴权，局域网内任何设备均可调用 MCP 工具"
+                                   @"（仍保留 Origin 校验与写闸门），请仅在可信网络使用。";
+  } else if (mcpLAN) {
+    self.mcpLanWarningLabel.hidden = NO;
+    self.mcpLanWarningLabel.textColor = [UIColor systemOrangeColor];
+    self.mcpLanWarningLabel.text = @"LAN 已开启：局域网设备需携带 Bearer Token，Origin 仅允许本机 LAN IP；请仅在可信网络使用。";
+  } else {
+    self.mcpLanWarningLabel.hidden = YES;
+    self.mcpLanWarningLabel.text = @"";
+  }
+  self.mcpNoteLabel.text = [NSString stringWithFormat:
+      @"监听：%@；Bearer 鉴权：%@。Token 存于 Keychain，重新生成后旧 Token 立即失效；"
+      @"修改端口时若服务在运行会自动重启；写入与断点类工具仅在开启上方开关后可见可用（与 LAN/鉴权开关独立）。"
+      @"「默认协议版本」仅用于客户端 initialize 未传 protocolVersion 时的协商，实际协商以 initialize 回显为准；"
+      @"支持 2024-11-05 / 2025-06-18 / 2025-11-25（2025-06-18 起工具对象结果附带 structuredContent）；"
+      @"Accept 含 text/event-stream 时返回 SSE。",
+      mcpLAN ? @"0.0.0.0（LAN，Origin 仅允许本机 LAN IP）" : @"127.0.0.1（仅限本机回环）",
+      authOn ? @"开启（Bearer）" : @"已关闭（无令牌校验，仅限可信网络）"];
+  [self vm_refreshEndpointVisibilityLabel];
+}
+
+/// 按当前 LAN/Bearer 状态局部拼装可见性提示（P13 不改 VMAgentConfigExporter，P14 再统一文案）。
+- (void)vm_refreshEndpointVisibilityLabel {
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
+  int port = [self vm_currentMCPPort];
+  if (!settings.mcpLoopbackOnly) {
+    NSString *lanIP = [VMLANAddress primaryLANIPv4Address];
+    NSString *lanEndpoint = lanIP.length > 0
+        ? [NSString stringWithFormat:@"http://%@:%d/mcp", lanIP, port]
+        : @"未获取到局域网 IP";
+    self.endpointVisibilityLabel.text = [NSString stringWithFormat:
+        @"LAN 已开启（当前端点 %@）：同网段设备需携带 Bearer Token，且 Origin 仅允许本机 LAN IP；"
+        @"Bearer 当前%@；写闸门仍受上方「允许 MCP 写入与断点」控制；PC 端仍可执行 iproxy %d %d 走 USB 回环。",
+        lanEndpoint, settings.mcpBearerAuthEnabled ? @"开启" : @"关闭（高风险）", port, port];
+  } else {
+    self.endpointVisibilityLabel.text = [NSString stringWithFormat:
+        @"仅限 USB 本机（127.0.0.1）：PC 端先执行 iproxy %d %d（或 adb forward tcp:%d tcp:%d）；"
+        @"LAN 未开启；同设备 Agent 可直接使用回环地址。",
+        port, port, port, port];
+  }
 }
 
 - (NSString *)vm_displayToken {
@@ -697,11 +790,29 @@
 
 - (void)vm_ceLoopbackChanged:(UISwitch *)sender {
   if (!sender.isOn) {
-    [VMAgentSettings sharedSettings].ceLoopbackOnly = YES;
-    sender.on = YES;
-    [self vm_showAlertWithTitle:@"仅支持 USB 本机监听"
-                        message:@"LAN 模式默认关闭；当前版本固定监听 127.0.0.1，不能关闭「仅限 USB 本机监听 (127.0.0.1)」。"];
+    __weak VMMCPSettingsViewController *weakSelf = self;
+    [self vm_presentConfirmationWithTitle:@"开启 CE LAN 接入？"
+                                   message:@"CE 协议无 Bearer 令牌校验，开启后局域网内任何设备均可连接；"
+                                           @"写入/断点仍受「允许远程写入」与越狱条件限制，请仅在可信网络使用。"
+                              confirmTitle:@"继续开启"
+                                 onConfirm:^{
+                                   [weakSelf vm_applyCELANEnabled:YES];
+                                 }];
+    return;
   }
+  [self vm_applyCELANEnabled:NO];
+}
+
+- (void)vm_applyCELANEnabled:(BOOL)lanEnabled {
+  [VMAgentSettings sharedSettings].ceLoopbackOnly = !lanEnabled;
+  VMCEServer *server = [VMCEServer shared];
+  if (server.isRunning) {
+    int port = [self vm_currentCEPort];
+    [server stop];
+    [server startWithPort:port];
+  }
+  [[VMDesktopLog shared] logChannel:@"CE"
+                             format:@"LAN 接入%@", lanEnabled ? @"已开启（无令牌校验，仅限可信网络）" : @"已关闭"];
   [self vm_refresh];
 }
 
@@ -768,22 +879,79 @@
 
 - (void)vm_mcpLoopbackChanged:(UISwitch *)sender {
   if (!sender.isOn) {
-    [VMAgentSettings sharedSettings].mcpLoopbackOnly = YES;
-    sender.on = YES;
-    [self vm_showAlertWithTitle:@"仅支持 USB 本机监听"
-                        message:@"LAN 模式默认关闭；当前版本固定监听 127.0.0.1，不能关闭「仅限 USB 本机监听 (127.0.0.1)」。"];
+    if (![VMAgentSettings sharedSettings].mcpBearerAuthEnabled) {
+      __weak VMMCPSettingsViewController *weakSelf = self;
+      [self vm_presentConfirmationWithTitle:@"开启 MCP LAN 接入？"
+                                     message:@"当前已关闭 MCP Bearer Token 鉴权，开启 LAN 后局域网内任何设备均可调用 MCP 工具"
+                                             @"（仍保留 Origin 校验与写闸门），请仅在可信网络使用。"
+                                confirmTitle:@"继续开启"
+                                   onConfirm:^{
+                                     [weakSelf vm_applyMCPLANEnabled:YES];
+                                   }];
+      return;
+    }
+    [self vm_applyMCPLANEnabled:YES];
+    return;
   }
+  [self vm_applyMCPLANEnabled:NO];
+}
+
+- (void)vm_applyMCPLANEnabled:(BOOL)lanEnabled {
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
+  settings.mcpLoopbackOnly = !lanEnabled;
+  VMMCPServer *server = [VMMCPServer shared];
+  if (server.isRunning) {
+    int port = [self vm_currentMCPPort];
+    [server stop];
+    settings.mcpEnabled = YES;
+    [server startWithPort:port token:@""];
+  }
+  [[VMDesktopLog shared] logChannel:@"MCP" format:@"LAN 接入%@", lanEnabled ? @"已开启（Origin 仅允许本机 LAN IP）" : @"已关闭"];
   [self vm_refresh];
 }
 
 - (void)vm_mcpAuthChanged:(UISwitch *)sender {
   if (!sender.isOn) {
-    [VMAgentSettings sharedSettings].mcpBearerAuthEnabled = YES;
-    sender.on = YES;
-    [self vm_showAlertWithTitle:@"Bearer Token 鉴权为强制项"
-                        message:@"MCP Bearer Token 鉴权必须保持开启，不能关闭。"];
+    __weak VMMCPSettingsViewController *weakSelf = self;
+    [self vm_presentConfirmationWithTitle:@"关闭 MCP Bearer Token 鉴权？"
+                                   message:@"关闭令牌校验后，局域网内任何设备均可调用内存操作工具，请仅在可信网络使用"
+                              confirmTitle:@"继续关闭"
+                                 onConfirm:^{
+                                   [weakSelf vm_applyMCPBearerAuthEnabled:NO];
+                                 }];
+    return;
   }
+  [self vm_applyMCPBearerAuthEnabled:YES];
+}
+
+- (void)vm_applyMCPBearerAuthEnabled:(BOOL)authEnabled {
+  [VMAgentSettings sharedSettings].mcpBearerAuthEnabled = authEnabled;
+  [[VMDesktopLog shared] logChannel:@"MCP"
+                             format:@"Bearer 鉴权%@", authEnabled ? @"已开启（立即恢复 401 校验）" : @"已关闭（安全警告：仅限可信网络）"];
   [self vm_refresh];
+}
+
+- (void)vm_presentConfirmationWithTitle:(NSString *)title
+                                 message:(NSString *)message
+                            confirmTitle:(NSString *)confirmTitle
+                               onConfirm:(void (^)(void))onConfirm {
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                 message:message
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+  __weak VMMCPSettingsViewController *weakSelf = self;
+  [alert addAction:[UIAlertAction actionWithTitle:@"取消"
+                                            style:UIAlertActionStyleCancel
+                                          handler:^(UIAlertAction *action) {
+                                            (void)action;
+                                            [weakSelf vm_refresh];
+                                          }]];
+  [alert addAction:[UIAlertAction actionWithTitle:confirmTitle ?: @"继续"
+                                            style:UIAlertActionStyleDestructive
+                                          handler:^(UIAlertAction *action) {
+                                            (void)action;
+                                            if (onConfirm) onConfirm();
+                                          }]];
+  [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)vm_mcpWriteChanged:(UISwitch *)sender {
@@ -845,7 +1013,6 @@
 
 - (void)vm_refreshExportUI {
   [self vm_rebuildConfigFormatMenu];
-  int port = [self vm_currentMCPPort];
   NSString *pathHint = [VMAgentConfigExporter configPathHintForFormat:self.configFormat] ?: @"";
   NSString *extraNote = [VMAgentConfigExporter extraNoteForFormat:self.configFormat] ?: @"";
   NSMutableString *hint = [NSMutableString stringWithFormat:@"配置路径：%@", pathHint];
@@ -853,7 +1020,7 @@
     [hint appendFormat:@"\n%@", extraNote];
   }
   self.configHintLabel.text = hint;
-  self.endpointVisibilityLabel.text = [VMAgentConfigExporter loopbackVisibilityHintForPort:port];
+  [self vm_refreshEndpointVisibilityLabel];
 }
 
 - (void)vm_copyMCPConfig {
