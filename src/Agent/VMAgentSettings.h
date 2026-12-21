@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL mcpEnabled;          // 默认 NO
 @property (nonatomic, assign) int mcpPort;              // 默认 52737（旧值 8765 一次性迁移）
 @property (nonatomic, assign) BOOL mcpAllowWrite;       // 允许 MCP 写入与断点，默认 NO
+@property (nonatomic, copy) NSString *mcpProtocolVersion; // 默认 2024-11-05（客户端未传 protocolVersion 时的协商默认值）
 
 @property (nonatomic, assign) BOOL ceEnabled;           // 默认 NO
 @property (nonatomic, assign) int cePort;               // 默认 52736

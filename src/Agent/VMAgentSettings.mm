@@ -1,6 +1,7 @@
 #import "VMAgentSettings.h"
 
 #import "VMKeychainHelper.h"
+#import "VMMCPProtocol.h"
 
 static NSString *const kVMAgentLLMBaseURLKey = @"VMAgentLLMBaseURL";
 static NSString *const kVMAgentLLMModelKey = @"VMAgentLLMModel";
@@ -9,6 +10,7 @@ static NSString *const kVMAgentMCPEnabledKey = @"VMAgentMCPEnabled";
 static NSString *const kVMAgentMCPPortKey = @"VMAgentMCPPort";
 static NSString *const kVMAgentMCPPortMigratedKey = @"VMAgentMCPPortMigrated52737";
 static NSString *const kVMAgentMCPAllowWriteKey = @"VMAgentMCPAllowWrite";
+static NSString *const kVMAgentMCPProtocolVersionKey = @"VMAgentMCPProtocolVersion";
 static NSString *const kVMAgentCEEnabledKey = @"VMAgentCEEnabled";
 static NSString *const kVMAgentCEPortKey = @"VMAgentCEPort";
 static NSString *const kVMAgentCEAllowRemoteWriteKey = @"VMAgentCEAllowRemoteWrite";
@@ -109,6 +111,18 @@ static const int kVMAgentDefaultCEPort = 52736;
 
 - (void)setMcpAllowWrite:(BOOL)mcpAllowWrite {
   [[NSUserDefaults standardUserDefaults] setBool:mcpAllowWrite forKey:kVMAgentMCPAllowWriteKey];
+}
+
+/// 默认协议版本仅用于客户端未传 protocolVersion 时的默认协商与 UI/日志展示；非法值回退默认。
+- (NSString *)mcpProtocolVersion {
+  NSString *value = [[NSUserDefaults standardUserDefaults] stringForKey:kVMAgentMCPProtocolVersionKey];
+  return [VMMCPProtocol normalizedVersion:value];
+}
+
+- (void)setMcpProtocolVersion:(NSString *)mcpProtocolVersion {
+  NSString *normalized = [VMMCPProtocol normalizedVersion:mcpProtocolVersion];
+  [[NSUserDefaults standardUserDefaults] setObject:normalized
+                                            forKey:kVMAgentMCPProtocolVersionKey];
 }
 
 #pragma mark - CE 配置

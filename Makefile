@@ -96,6 +96,7 @@ VansonMod_FILES = \
 	src/Agent/VMToolRegistry.mm \
 	src/Agent/VMMiddleware.mm \
 	src/Agent/VMJSONRPC.mm \
+	src/Agent/VMMCPProtocol.m \
 	src/Agent/VMMCPServer.mm \
 	src/Agent/VMBudget.mm \
 	src/Agent/VMElicitation.mm \

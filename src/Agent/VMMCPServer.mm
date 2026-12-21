@@ -3,10 +3,12 @@
 #import "VMAgentSettings.h"
 #import "VMDesktopLog.h"
 #import "VMJSONRPC.h"
+#import "VMMCPProtocol.h"
 #import "VMToolRegistry.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
+#include <float.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -21,8 +23,13 @@ static const size_t kVMHTTPHeadCap = 16 * 1024;
 static const size_t kVMHTTPBodyCap = 1024 * 1024;
 static const NSTimeInterval kVMHTTPIOTimeout = 5.0;
 static const NSInteger kVMHTTPMaxConnections = 8;
-static NSString *const kVMMCPProtocolVersion2024 = @"2024-11-05";
-static NSString *const kVMMCPProtocolVersion2025 = @"2025-06-18";
+
+static const NSUInteger kVMProtocolSessionLimit = 64;
+static const NSTimeInterval kVMProtocolSessionTTL = 30 * 60;
+static NSString *const kVMMCPProtocolHeaderKey = @"mcp-protocol-version";
+static NSString *const kVMMCPSessionHeaderKey = @"mcp-session-id";
+/// NSError.userInfo 中携带 JSON-RPC error.data 的键（用于 initialize 版本不支持的 supported 列表）。
+static NSString *const VMMCPErrorDataKey = @"VMMCPErrorData";
 
 #pragma mark - Socket helpers
 
@@ -124,12 +131,27 @@ static NSData *VMHTTPErrorData(int status, NSString *message) {
   return VMHTTPResponseData(status, body);
 }
 
-static BOOL VMPrefersSSEForAccept(NSString *accept) {
-  if (![accept isKindOfClass:[NSString class]]) return NO;
-  NSString *lower = accept.lowercaseString;
-  if ([lower rangeOfString:@"text/event-stream"].location == NSNotFound) return NO;
-  if ([lower rangeOfString:@"application/json"].location != NSNotFound) return NO;
-  return YES;
+/// 解析 Accept 中的 media range 与 q 值：显式包含 text/event-stream 且 q>0 时优先返回 SSE
+/// （即使同时列出 application/json）；仅 application/json、*/*、缺失 Accept 或 text/event-stream;q=0 时返回单 JSON。
+static BOOL VMAcceptIncludesEventStream(NSString *accept) {
+  if (![accept isKindOfClass:[NSString class]] || accept.length == 0) return NO;
+  for (NSString *rawItem in [accept componentsSeparatedByString:@","]) {
+    NSString *item = [rawItem stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (item.length == 0) continue;
+    NSArray<NSString *> *segments = [item componentsSeparatedByString:@";"];
+    NSString *mediaType = [[segments.firstObject stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] lowercaseString];
+    if (![mediaType isEqualToString:@"text/event-stream"]) continue;
+    BOOL acceptable = YES;
+    for (NSUInteger index = 1; index < segments.count; index++) {
+      NSString *param = [[segments[index] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] lowercaseString];
+      if (![param hasPrefix:@"q="]) continue;
+      double q = [[param substringFromIndex:2] doubleValue];
+      if (q <= 0.0) acceptable = NO;
+      break;
+    }
+    if (acceptable) return YES;
+  }
+  return NO;
 }
 
 static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
@@ -155,6 +177,17 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
 @implementation VMMCPHTTPRequest
 @end
 
+#pragma mark - 协议版本会话模型
+
+@interface VMMCPSession : NSObject
+@property (nonatomic, copy) NSString *identifier;
+@property (nonatomic, copy) NSString *protocolVersion;
+@property (nonatomic, assign) NSTimeInterval lastUsed;
+@end
+
+@implementation VMMCPSession
+@end
+
 #pragma mark - VMMCPServer
 
 @implementation VMMCPServer {
@@ -170,6 +203,8 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   dispatch_semaphore_t _connectionGate;
   dispatch_semaphore_t _acceptDone;
   NSMutableSet<NSNumber *> *_clientFDs;
+  NSLock *_sessionLock;
+  NSMutableDictionary<NSString *, VMMCPSession *> *_sessions;
 }
 
 + (instancetype)shared {
@@ -194,6 +229,8 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
     _rpcQueue = dispatch_queue_create("com.vanson.mod.agent.mcp.rpc", DISPATCH_QUEUE_SERIAL);
     _connectionGate = dispatch_semaphore_create(kVMHTTPMaxConnections);
     _clientFDs = [NSMutableSet set];
+    _sessionLock = [[NSLock alloc] init];
+    _sessions = [NSMutableDictionary dictionary];
   }
   return self;
 }
@@ -269,10 +306,12 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   _acceptDone = dispatch_semaphore_create(0);
   [_clientFDs removeAllObjects];
   [_stateLock unlock];
+  [self vm_clearSessions];
 
+  NSString *defaultVersion = [VMAgentSettings sharedSettings].mcpProtocolVersion;
   [[VMDesktopLog shared] logChannel:@"MCP"
-                             format:@"协作服务已启动 http://127.0.0.1:%d/mcp · MCP 2024-11-05 / 2025-06-18 · 仅限本机",
-                                    boundPort];
+                             format:@"协作服务已启动 http://127.0.0.1:%d/mcp · 支持 MCP %@（默认 %@）· 仅限本机",
+                                    boundPort, [VMMCPProtocol supportedVersionsDescription], defaultVersion];
   int listenFD = fd;
   dispatch_async(_acceptQueue, ^{
     [self vm_acceptLoop:listenFD];
@@ -341,6 +380,7 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   NSArray<NSNumber *> *clients = _clientFDs.allObjects;
   dispatch_semaphore_t done = _acceptDone;
   [_stateLock unlock];
+  [self vm_clearSessions];
 
   if (fd >= 0) shutdown(fd, SHUT_RDWR);
   for (NSNumber *client in clients) {
@@ -352,6 +392,139 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
     dispatch_semaphore_wait(done, deadline);
   }
   [[VMDesktopLog shared] logChannel:@"MCP" format:@"协作服务已停止"];
+}
+
+#pragma mark - 协议版本会话（线程安全，有界 LRU + TTL）
+
+- (void)vm_purgeExpiredSessionsLocked:(NSTimeInterval)now {
+  NSMutableArray<NSString *> *expired = [NSMutableArray array];
+  for (NSString *key in _sessions) {
+    VMMCPSession *session = _sessions[key];
+    if (now - session.lastUsed > kVMProtocolSessionTTL) [expired addObject:key];
+  }
+  if (expired.count > 0) [_sessions removeObjectsForKeys:expired];
+}
+
+- (void)vm_clearSessions {
+  [_sessionLock lock];
+  [_sessions removeAllObjects];
+  [_sessionLock unlock];
+}
+
+- (NSString *)vm_createSessionWithProtocolVersion:(NSString *)version {
+  NSString *identifier = [NSUUID UUID].UUIDString;
+  NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+  [_sessionLock lock];
+  [self vm_purgeExpiredSessionsLocked:now];
+  if (_sessions.count >= kVMProtocolSessionLimit) {
+    NSString *oldestKey = nil;
+    NSTimeInterval oldestTime = DBL_MAX;
+    for (NSString *key in _sessions) {
+      VMMCPSession *session = _sessions[key];
+      if (oldestKey == nil || session.lastUsed < oldestTime) {
+        oldestKey = key;
+        oldestTime = session.lastUsed;
+      }
+    }
+    if (oldestKey) [_sessions removeObjectForKey:oldestKey];
+  }
+  VMMCPSession *session = [[VMMCPSession alloc] init];
+  session.identifier = identifier;
+  session.protocolVersion = [VMMCPProtocol normalizedVersion:version];
+  session.lastUsed = now;
+  _sessions[identifier] = session;
+  [_sessionLock unlock];
+  return identifier;
+}
+
+/// 未知/过期/缺失会话返回 nil（不拒绝请求，调用方回退到请求头或设置默认值）。
+- (NSString *)vm_protocolVersionForSessionID:(NSString *)sessionID {
+  if (![sessionID isKindOfClass:[NSString class]] || sessionID.length == 0) return nil;
+  NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+  [_sessionLock lock];
+  [self vm_purgeExpiredSessionsLocked:now];
+  VMMCPSession *session = _sessions[sessionID];
+  NSString *version = nil;
+  if (session) {
+    session.lastUsed = now;
+    version = session.protocolVersion;
+  }
+  [_sessionLock unlock];
+  return version;
+}
+
+/// HTTP 400 协议头错误（JSON，永不套 SSE）。
+- (NSData *)vm_protocolHeaderErrorResponseWithMessage:(NSString *)message
+                                                header:(NSString *)header
+                                      sessionVersion:(NSString *)sessionVersion {
+  NSMutableDictionary *payload = [@{
+    @"error" : message ?: @"protocol version error",
+    @"supported" : [VMMCPProtocol supportedVersions],
+  } mutableCopy];
+  if (header.length > 0) payload[@"requested"] = header;
+  if (sessionVersion.length > 0) payload[@"negotiated"] = sessionVersion;
+  NSData *body = [NSJSONSerialization dataWithJSONObject:payload options:0 error:NULL];
+  return VMHTTPJSONResponseData(400, body, nil);
+}
+
+/// 解析非 initialize 请求的有效协议版本；头校验失败返回 nil 并给出 HTTP 400 响应体。
+/// 规则：
+/// - 已知会话且协商版本为 2024-11-05：忽略 MCP-Protocol-Version 头；
+/// - 已知会话且协商版本为 2025-06-18/2025-11-25：头缺失宽容回退会话版本（兼容策略）；头未知返回 400；头与会话不一致返回 400；
+/// - 无/未知会话：头存在则必须受支持（未知 400），否则回退设置默认版本。
+- (NSString *)vm_activeProtocolVersionForHeaders:(NSDictionary<NSString *, NSString *> *)headers
+                                errorResponseData:(NSData **)outErrorResponse {
+  NSString *sessionID = headers[kVMMCPSessionHeaderKey];
+  NSString *sessionVersion = [self vm_protocolVersionForSessionID:sessionID];
+  NSString *rawHeader = headers[kVMMCPProtocolHeaderKey];
+  NSString *header = [rawHeader isKindOfClass:[NSString class]]
+                         ? [rawHeader stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]
+                         : @"";
+
+  if (sessionVersion.length > 0) {
+    if ([sessionVersion isEqualToString:VMMCPProtocolVersion20241105]) {
+      return sessionVersion;
+    }
+    if (header.length == 0) {
+      return sessionVersion;
+    }
+    if (![VMMCPProtocol isSupportedVersion:header]) {
+      if (outErrorResponse) {
+        *outErrorResponse = [self vm_protocolHeaderErrorResponseWithMessage:
+            [NSString stringWithFormat:@"Unsupported MCP-Protocol-Version header: %@ (supported: %@)",
+                                       header, [VMMCPProtocol supportedVersionsDescription]]
+                                                                       header:header
+                                                             sessionVersion:sessionVersion];
+      }
+      return nil;
+    }
+    if (![header isEqualToString:sessionVersion]) {
+      if (outErrorResponse) {
+        *outErrorResponse = [self vm_protocolHeaderErrorResponseWithMessage:
+            [NSString stringWithFormat:@"MCP-Protocol-Version header '%@' does not match negotiated session version '%@' (supported: %@)",
+                                       header, sessionVersion, [VMMCPProtocol supportedVersionsDescription]]
+                                                                       header:header
+                                                             sessionVersion:sessionVersion];
+      }
+      return nil;
+    }
+    return sessionVersion;
+  }
+
+  if (header.length > 0) {
+    if (![VMMCPProtocol isSupportedVersion:header]) {
+      if (outErrorResponse) {
+        *outErrorResponse = [self vm_protocolHeaderErrorResponseWithMessage:
+            [NSString stringWithFormat:@"Unsupported MCP-Protocol-Version header: %@ (supported: %@)",
+                                       header, [VMMCPProtocol supportedVersionsDescription]]
+                                                                       header:header
+                                                             sessionVersion:nil];
+      }
+      return nil;
+    }
+    return header;
+  }
+  return [VMMCPProtocol normalizedVersion:[VMAgentSettings sharedSettings].mcpProtocolVersion];
 }
 
 #pragma mark - Accept
@@ -556,7 +729,7 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   }
   if (request.body.length == 0) return VMHTTPErrorData(400, @"empty body");
   NSString *accept = request.headers[@"accept"] ?: @"";
-  return [self vm_handleRPCBody:request.body accept:accept];
+  return [self vm_handleRPCBody:request.body accept:accept headers:request.headers];
 }
 
 - (BOOL)vm_isAuthorized:(NSString *)header {
@@ -582,10 +755,12 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
 
 #pragma mark - JSON-RPC 处理
 
-- (NSData *)vm_handleRPCBody:(NSData *)body accept:(NSString *)accept {
+- (NSData *)vm_handleRPCBody:(NSData *)body
+                      accept:(NSString *)accept
+                     headers:(NSDictionary<NSString *, NSString *> *)headers {
   __block NSData *response = nil;
   dispatch_sync(_rpcQueue, ^{
-    response = [self vm_processRPCData:body accept:accept];
+    response = [self vm_processRPCData:body accept:accept headers:headers];
   });
   return response;
 }
@@ -594,13 +769,15 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
                                 status:(int)status
                                 accept:(NSString *)accept
                            extraHeaders:(NSDictionary<NSString *, NSString *> *)extraHeaders {
-  if (status == 200 && VMPrefersSSEForAccept(accept)) {
+  if (status == 200 && VMAcceptIncludesEventStream(accept)) {
     return VMHTTPSSEResponseData(status, payload, extraHeaders);
   }
   return VMHTTPJSONResponseData(status, payload, extraHeaders);
 }
 
-- (NSData *)vm_processRPCData:(NSData *)body accept:(NSString *)accept {
+- (NSData *)vm_processRPCData:(NSData *)body
+                       accept:(NSString *)accept
+                      headers:(NSDictionary<NSString *, NSString *> *)headers {
   NSError *parseError = nil;
   VMJSONRPCRequest *request = [VMJSONRPC requestFromData:body error:&parseError];
   if (!request) {
@@ -611,13 +788,56 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
                                           data:nil];
     return [self vm_httpResponseWithPayload:payload status:200 accept:accept extraHeaders:nil];
   }
-  if (request.isNotification) {
+  // JSON-RPC 通知与 notifications/* 一律 202 空响应（不进入协议头校验与业务分发）。
+  if (request.isNotification || [request.method hasPrefix:@"notifications/"]) {
     return VMHTTPJSONResponseData(202, nil, nil);
   }
 
-  BOOL isInitialize = [request.method isEqualToString:@"initialize"];
+  if ([request.method isEqualToString:@"initialize"]) {
+    NSString *negotiated = nil;
+    NSError *initError = nil;
+    NSDictionary *result = [self vm_initializeResultForParams:request.params
+                                             negotiatedVersion:&negotiated
+                                                         error:&initError];
+    if (!result) {
+      NSInteger code = initError.code != 0 ? initError.code : VMJSONRPCErrorInternal;
+      id errorData = initError.userInfo[VMMCPErrorDataKey];
+      NSData *payload = [VMJSONRPC responseWithId:request.identifier
+                                            code:code
+                                         message:initError.localizedDescription ?: @"initialize failed"
+                                            data:errorData];
+      [[VMDesktopLog shared] logChannel:@"MCP"
+                                 format:@"initialize 被拒绝：%@",
+                                        initError.localizedDescription ?: @"unknown error"];
+      return [self vm_httpResponseWithPayload:payload status:200 accept:accept extraHeaders:nil];
+    }
+    NSString *sessionID = [self vm_createSessionWithProtocolVersion:negotiated];
+    NSData *payload = [VMJSONRPC responseWithId:request.identifier result:result];
+    id requestedRaw = request.params[@"protocolVersion"];
+    NSString *requestedText = [requestedRaw isKindOfClass:[NSString class]] ? requestedRaw : @"(none)";
+    [[VMDesktopLog shared] logChannel:@"MCP"
+                               format:@"initialize requested=%@ negotiated=%@ default=%@ session=%@",
+                                      requestedText, negotiated ?: @"?",
+                                      [VMAgentSettings sharedSettings].mcpProtocolVersion, sessionID];
+    return [self vm_httpResponseWithPayload:payload
+                                     status:200
+                                     accept:accept
+                               extraHeaders:@{@"Mcp-Session-Id" : sessionID}];
+  }
+
+  NSData *protocolErrorResponse = nil;
+  NSString *activeVersion = [self vm_activeProtocolVersionForHeaders:headers
+                                                   errorResponseData:&protocolErrorResponse];
+  if (activeVersion.length == 0) {
+    [[VMDesktopLog shared] logChannel:@"MCP" format:@"协议版本头校验失败 400 (%@)", request.method];
+    return protocolErrorResponse ?: VMHTTPErrorData(400, @"protocol version error");
+  }
+
   NSError *methodError = nil;
-  NSDictionary *result = [self vm_resultForMethod:request.method params:request.params error:&methodError];
+  NSDictionary *result = [self vm_resultForMethod:request.method
+                                           params:request.params
+                                  protocolVersion:activeVersion
+                                            error:&methodError];
   if (!result) {
     NSInteger code = methodError.code != 0 ? methodError.code : VMJSONRPCErrorInternal;
     NSData *payload = [VMJSONRPC responseWithId:request.identifier
@@ -628,25 +848,20 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   }
 
   NSData *payload = [VMJSONRPC responseWithId:request.identifier result:result];
-  NSDictionary<NSString *, NSString *> *extraHeaders = nil;
-  if (isInitialize) {
-    extraHeaders = @{@"Mcp-Session-Id" : [NSUUID UUID].UUIDString};
-    [[VMDesktopLog shared] logChannel:@"MCP"
-                               format:@"initialize protocolVersion=%@",
-                                      result[@"protocolVersion"] ?: @"?"];
-  }
-  return [self vm_httpResponseWithPayload:payload status:200 accept:accept extraHeaders:extraHeaders];
+  return [self vm_httpResponseWithPayload:payload status:200 accept:accept extraHeaders:nil];
 }
 
 - (NSDictionary *)vm_resultForMethod:(NSString *)method
                               params:(NSDictionary *)params
+                     protocolVersion:(NSString *)protocolVersion
                                error:(NSError **)err {
-  if ([method isEqualToString:@"initialize"]) return [self vm_initializeResultForParams:params];
   if ([method isEqualToString:@"ping"]) return @{};
   if ([method isEqualToString:@"tools/list"]) return @{@"tools" : [self vm_toolDescriptors]};
   if ([method isEqualToString:@"tools/call"]) {
     NSError *callError = nil;
-    NSDictionary *callResult = [self vm_callToolResult:params error:&callError];
+    NSDictionary *callResult = [self vm_callToolResult:params
+                                       protocolVersion:protocolVersion
+                                                 error:&callError];
     if (!callResult && err) *err = callError;
     return callResult;
   }
@@ -660,15 +875,57 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   return nil;
 }
 
-- (NSDictionary *)vm_initializeResultForParams:(NSDictionary *)params {
-  NSString *requested = params[@"protocolVersion"];
-  NSString *negotiated = kVMMCPProtocolVersion2024;
-  if ([requested isKindOfClass:[NSString class]] &&
-      ([requested isEqualToString:kVMMCPProtocolVersion2025] ||
-       [requested isEqualToString:kVMMCPProtocolVersion2024])) {
-    negotiated = requested;
+/// initialize 协商：客户端未传 protocolVersion 时使用设置默认值；显式传入则必须命中支持列表，
+/// 否则返回 -32602 + 支持版本列表（data.supported），绝不静默降级。
+- (NSDictionary *)vm_initializeResultForParams:(NSDictionary *)params
+                             negotiatedVersion:(NSString **)outNegotiated
+                                         error:(NSError **)err {
+  NSString *defaultVersion = [VMMCPProtocol normalizedVersion:[VMAgentSettings sharedSettings].mcpProtocolVersion];
+  id rawRequested = params[@"protocolVersion"];
+  NSString *requested = nil;
+  BOOL hasRequested = (rawRequested != nil && rawRequested != [NSNull null]);
+  if (hasRequested) {
+    if (![rawRequested isKindOfClass:[NSString class]]) {
+      if (err) {
+        *err = [NSError errorWithDomain:VMJSONRPCErrorDomain
+                                   code:VMJSONRPCErrorInvalidParams
+                               userInfo:@{
+                                 NSLocalizedDescriptionKey : [NSString stringWithFormat:
+                                     @"protocolVersion must be a string (supported: %@)",
+                                     [VMMCPProtocol supportedVersionsDescription]],
+                                 VMMCPErrorDataKey : @{@"supported" : [VMMCPProtocol supportedVersions],
+                                                       @"default" : defaultVersion},
+                               }];
+      }
+      return nil;
+    }
+    requested = [(NSString *)rawRequested stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
   }
+
+  NSString *negotiated = defaultVersion;
+  if (hasRequested) {
+    if ([VMMCPProtocol isSupportedVersion:requested]) {
+      negotiated = requested;
+    } else {
+      if (err) {
+        *err = [NSError errorWithDomain:VMJSONRPCErrorDomain
+                                   code:VMJSONRPCErrorInvalidParams
+                               userInfo:@{
+                                 NSLocalizedDescriptionKey : [NSString stringWithFormat:
+                                     @"Unsupported protocol version: %@ (supported: %@)",
+                                     requested ?: @"", [VMMCPProtocol supportedVersionsDescription]],
+                                 VMMCPErrorDataKey : @{@"requested" : requested ?: @"",
+                                                       @"supported" : [VMMCPProtocol supportedVersions],
+                                                       @"default" : defaultVersion},
+                               }];
+      }
+      return nil;
+    }
+  }
+
+  if (outNegotiated) *outNegotiated = negotiated;
   NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+  // 三版本统一 capabilities.tools.listChanged=false：无 server-initiated 推送通道；写闸门切换后重新 tools/list 即生效。
   return @{@"protocolVersion" : negotiated,
            @"capabilities" : @{@"tools" : @{@"listChanged" : @NO}},
            @"serverInfo" : @{@"name" : @"VansonMod", @"version" : version ?: @"unknown"}};
@@ -686,7 +943,9 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   return out;
 }
 
-- (NSDictionary *)vm_callToolResult:(NSDictionary *)params error:(NSError **)outError {
+- (NSDictionary *)vm_callToolResult:(NSDictionary *)params
+                    protocolVersion:(NSString *)protocolVersion
+                              error:(NSError **)outError {
   NSString *name = params[@"name"];
   id arguments = params[@"arguments"];
   if (![name isKindOfClass:[NSString class]] || name.length == 0) {
@@ -734,8 +993,16 @@ static BOOL VMConstantTimeEqual(NSString *lhs, NSString *rhs) {
   }
   NSData *json = [NSJSONSerialization dataWithJSONObject:normalized options:0 error:NULL];
   NSString *text = json ? [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] : @"{}";
-  return @{@"content" : @[ @{@"type" : @"text", @"text" : text ?: @"{}"} ],
-           @"isError" : @NO};
+  NSMutableDictionary *toolResult = [@{
+    @"content" : @[ @{@"type" : @"text", @"text" : text ?: @"{}"} ],
+    @"isError" : @NO,
+  } mutableCopy];
+  // 2025-06-18 起（含 2025-11-25）仅对 JSON 对象结果附加 structuredContent；数组/标量/错误结果不附加。
+  if ([VMMCPProtocol versionSupportsStructuredContent:protocolVersion] &&
+      [normalized isKindOfClass:[NSDictionary class]]) {
+    toolResult[@"structuredContent"] = normalized;
+  }
+  return [toolResult copy];
 }
 
 - (NSDictionary *)vm_toolErrorResult:(NSString *)message {

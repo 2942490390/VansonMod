@@ -2,6 +2,7 @@
 
 #import "../Agent/VMAgentConfigExporter.h"
 #import "../Agent/VMAgentSettings.h"
+#import "../Agent/VMMCPProtocol.h"
 #import "../Agent/VMMCPServer.h"
 #import "../Agent/VMToolRegistry.h"
 #import "../Agent/VMDesktopLog.h"
@@ -31,6 +32,7 @@
 @property (nonatomic, strong) UISwitch *mcpAuthSwitch;
 @property (nonatomic, strong) UISwitch *mcpWriteSwitch;
 @property (nonatomic, strong) UITextField *mcpPortField;
+@property (nonatomic, strong) UIButton *protocolVersionButton;
 @property (nonatomic, strong) UILabel *tokenLabel;
 @property (nonatomic, strong) UIButton *revealButton;
 @property (nonatomic, strong) UIButton *clipboardButton;
@@ -54,6 +56,7 @@
 - (void)vm_setCopyButtonTitle:(NSString *)title;
 - (int)vm_currentCEPort;
 - (int)vm_currentMCPPort;
+- (void)vm_rebuildProtocolVersionMenu;
 - (void)vm_rebuildConfigFormatMenu;
 - (void)vm_refreshExportUI;
 - (void)vm_refreshStatus;
@@ -315,6 +318,11 @@
   self.configFormatButton.showsMenuAsPrimaryAction = YES;
   [self vm_rebuildConfigFormatMenu];
 
+  self.protocolVersionButton = [UIButton buttonWithType:UIButtonTypeSystem];
+  self.protocolVersionButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
+  self.protocolVersionButton.showsMenuAsPrimaryAction = YES;
+  [self vm_rebuildProtocolVersionMenu];
+
   self.configCopyButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [self.configCopyButton setTitle:@"复制 MCP 配置 JSON" forState:UIControlStateNormal];
   [self.configCopyButton addTarget:self
@@ -414,6 +422,7 @@
     [self vm_rowWithTitle:@"允许 MCP 写入与断点" control:self.mcpWriteSwitch],
     [self vm_titledStack:@"Bearer Token" content:tokenStack],
     [self vm_rowWithTitle:@"监听端口" control:self.mcpPortField],
+    [self vm_rowWithTitle:@"默认协议版本" control:self.protocolVersionButton],
     [self vm_rowWithTitle:@"Agent 格式" control:self.configFormatButton],
     self.configHintLabel,
     self.endpointVisibilityLabel,
@@ -522,6 +531,7 @@
   self.mcpLoopbackSwitch.on = settings.mcpLoopbackOnly;
   self.mcpAuthSwitch.on = settings.mcpBearerAuthEnabled;
   self.mcpWriteSwitch.on = settings.mcpAllowWrite;
+  [self vm_rebuildProtocolVersionMenu];
   self.tokenLabel.text = [self vm_displayToken];
   [self.revealButton setTitle:(self.tokenRevealed ? @"隐藏" : @"显示") forState:UIControlStateNormal];
   [self vm_refreshStatus];
@@ -555,7 +565,9 @@
   VMMCPServer *mcpServer = [VMMCPServer shared];
   int mcpPort = [self vm_currentMCPPort];
   NSUInteger toolCount = [[VMToolRegistry shared] listMCPTools].count;
-  NSString *baseStatus = [NSString stringWithFormat:@"PRO · MCP 2024-11-05 · TOOLS %lu · REQ %llu",
+  NSString *defaultProtocol = [VMMCPProtocol normalizedVersion:[VMAgentSettings sharedSettings].mcpProtocolVersion];
+  NSString *baseStatus = [NSString stringWithFormat:@"PRO · 默认协议版本 MCP %@ · TOOLS %lu · REQ %llu",
+                                                     defaultProtocol,
                                                      (unsigned long)toolCount,
                                                      (unsigned long long)mcpServer.requestCount];
   if (mcpServer.isRunning) {
@@ -573,7 +585,10 @@
   }
   self.mcpEndpointLabel.text = [NSString stringWithFormat:@"USB ▸ http://127.0.0.1:%d/mcp\nLAN ▸ 未开启", mcpPort];
   self.mcpNoteLabel.text = @"服务仅绑定 127.0.0.1；Token 存于 Keychain，重新生成后旧 Token 立即失效；"
-                           @"修改端口时若服务在运行会自动重启；写入与断点类工具需开启上方开关后才可见可用。";
+                           @"修改端口时若服务在运行会自动重启；写入与断点类工具需开启上方开关后才可见可用。"
+                           @"「默认协议版本」仅用于客户端 initialize 未传 protocolVersion 时的协商，实际协商以 initialize 回显为准；"
+                           @"支持 2024-11-05 / 2025-06-18 / 2025-11-25（2025-06-18 起工具对象结果附带 structuredContent）；"
+                           @"Accept 含 text/event-stream 时返回 SSE。";
   self.endpointVisibilityLabel.text = [VMAgentConfigExporter loopbackVisibilityHintForPort:mcpPort];
 }
 
@@ -777,6 +792,32 @@
 }
 
 #pragma mark - Agent 配置导出
+
+- (void)vm_rebuildProtocolVersionMenu {
+  NSString *current = [VMMCPProtocol normalizedVersion:[VMAgentSettings sharedSettings].mcpProtocolVersion];
+  NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+  __weak VMMCPSettingsViewController *weakSelf = self;
+  for (NSString *version in [VMMCPProtocol supportedVersions]) {
+    UIAction *action = [UIAction actionWithTitle:version
+                                           image:nil
+                                      identifier:nil
+                                         handler:^(__kindof UIAction *selectedAction) {
+                                           (void)selectedAction;
+                                           [VMAgentSettings sharedSettings].mcpProtocolVersion = version;
+                                           [weakSelf vm_rebuildProtocolVersionMenu];
+                                           [weakSelf vm_refresh];
+                                           [[VMDesktopLog shared]
+                                               logChannel:@"MCP"
+                                                  format:@"默认协议版本已设为 %@（下一次 initialize 生效）", version];
+                                         }];
+    if ([version isEqualToString:current]) {
+      action.state = UIMenuElementStateOn;
+    }
+    [actions addObject:action];
+  }
+  self.protocolVersionButton.menu = [UIMenu menuWithTitle:@"" children:actions];
+  [self.protocolVersionButton setTitle:current forState:UIControlStateNormal];
+}
 
 - (void)vm_rebuildConfigFormatMenu {
   NSMutableArray<UIAction *> *actions = [NSMutableArray array];
