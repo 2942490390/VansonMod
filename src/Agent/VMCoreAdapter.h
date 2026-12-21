@@ -314,6 +314,19 @@ typedef NS_ENUM(NSInteger, VMCoreAdapterErrorCode) {
 /// 请求停止当前受控脚本（非越狱 Unsupported；越狱无运行脚本返回 stopped=NO / was_running=NO）。
 - (nullable NSDictionary *)stopRunningScriptWithError:(NSError **)err;
 
+#pragma mark - P11 批次 5：Swift 类型元数据
+
+/// 搜索 Swift nominal types（__swift5_types；默认 .app/ 作用域 ≤32 模块，非法 descriptor 跳过并计数）。
+- (nullable NSDictionary *)swiftSearchTypesWithKeyword:(NSString *)keyword
+                                            moduleName:(nullable NSString *)moduleName
+                                                 limit:(NSUInteger)limit
+                                                 error:(NSError **)err;
+
+/// 检视 Swift 类型（字段来自 __swift5_fieldmd/__swift5_reflstr；无法可靠解析时 fields=[] + partial + note）。
+- (nullable NSDictionary *)swiftInspectTypeNamed:(NSString *)typeName
+                                      moduleName:(nullable NSString *)moduleName
+                                           error:(NSError **)err;
+
 @end
 
 NS_ASSUME_NONNULL_END

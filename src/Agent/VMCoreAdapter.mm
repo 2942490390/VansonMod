@@ -16,6 +16,7 @@
 #import "Toolbox/VMToolboxStore.h"
 #import "Reflection/VMBundleScriptScanner.h"
 #import "Reflection/VMObjCRuntime.h"
+#import "Reflection/VMSwiftMetadata.h"
 #import "Script/VMJSScriptRunner.h"
 #include "../core/SystemCore.hpp"
 
@@ -128,6 +129,24 @@ static NSError *VMAdapterErrorFromObjCRuntime(NSError *error) {
       break;
   }
   return VMAdapterError(code, error.localizedDescription ?: @"objc runtime error");
+}
+
+/// 将 Swift 类型元数据解析错误映射到适配器统一错误域。
+static NSError *VMAdapterErrorFromSwiftMetadata(NSError *error) {
+  if (!error) return VMAdapterError(VMCoreAdapterErrorEngineFailure, @"swift metadata operation failed");
+  if (![error.domain isEqualToString:VMSwiftMetadataErrorDomain]) return error;
+  VMCoreAdapterErrorCode code = VMCoreAdapterErrorEngineFailure;
+  switch ((VMSwiftMetadataErrorCode)error.code) {
+    case VMSwiftMetadataErrorNotAttached: code = VMCoreAdapterErrorNotAttached; break;
+    case VMSwiftMetadataErrorInvalidArgument: code = VMCoreAdapterErrorInvalidArgument; break;
+    case VMSwiftMetadataErrorNotFound: code = VMCoreAdapterErrorNotFound; break;
+    case VMSwiftMetadataErrorUnsupported: code = VMCoreAdapterErrorUnsupported; break;
+    case VMSwiftMetadataErrorEngineFailure:
+    default:
+      code = VMCoreAdapterErrorEngineFailure;
+      break;
+  }
+  return VMAdapterError(code, error.localizedDescription ?: @"swift metadata error");
 }
 
 /// 将受控 JS 执行器错误映射到适配器统一错误域。
@@ -2465,6 +2484,38 @@ static BOOL VMParseWatchMode(NSString *raw, VMWatchType *outType, VMWatchSize *o
   NSDictionary *result = [VMJSScriptRunner stopRunningScriptWithError:&stopError];
   if (!result) {
     if (err) *err = VMAdapterErrorFromScriptRunner(stopError);
+    return nil;
+  }
+  return result;
+}
+
+#pragma mark - P11 批次 5：Swift 类型元数据
+
+- (NSDictionary *)swiftSearchTypesWithKeyword:(NSString *)keyword
+                                   moduleName:(nullable NSString *)moduleName
+                                        limit:(NSUInteger)limit
+                                        error:(NSError **)err {
+  NSError *swiftError = nil;
+  NSDictionary *result = [VMSwiftMetadata searchTypesWithKeyword:keyword
+                                                      moduleName:moduleName
+                                                           limit:limit
+                                                           error:&swiftError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromSwiftMetadata(swiftError);
+    return nil;
+  }
+  return result;
+}
+
+- (NSDictionary *)swiftInspectTypeNamed:(NSString *)typeName
+                             moduleName:(nullable NSString *)moduleName
+                                  error:(NSError **)err {
+  NSError *swiftError = nil;
+  NSDictionary *result = [VMSwiftMetadata inspectTypeNamed:typeName
+                                               moduleName:moduleName
+                                                    error:&swiftError];
+  if (!result) {
+    if (err) *err = VMAdapterErrorFromSwiftMetadata(swiftError);
     return nil;
   }
   return result;

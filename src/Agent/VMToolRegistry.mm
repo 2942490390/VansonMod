@@ -2297,8 +2297,14 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:VMRequiredStringGuard(@"keyword")
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"swift_search_types");
-                return nil;
+                NSString *keyword = VMTrimmedString(args[@"keyword"]) ?: @"";
+                NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                NSInteger limit = VMExplicitInteger(args, @"limit", 50);
+                if (limit < 1) limit = 50;
+                return [[VMCoreAdapter shared] swiftSearchTypesWithKeyword:keyword
+                                                                moduleName:moduleName.length > 0 ? moduleName : nil
+                                                                     limit:(NSUInteger)limit
+                                                                     error:err];
               }];
 
   [self vm_addProTool:@"swift_inspect_type"
@@ -2311,8 +2317,11 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
           annotations:VMAnnotations(YES, NO, YES, NO)
                 guard:VMRequiredStringGuard(@"typeName")
               handler:^id(NSDictionary *args, NSError **err) {
-                if (err) *err = VMNotImplementedError(@"swift_inspect_type");
-                return nil;
+                NSString *typeName = VMTrimmedString(args[@"typeName"]) ?: @"";
+                NSString *moduleName = VMTrimmedString(args[@"moduleName"]);
+                return [[VMCoreAdapter shared] swiftInspectTypeNamed:typeName
+                                                         moduleName:moduleName.length > 0 ? moduleName : nil
+                                                              error:err];
               }];
 
   [self vm_addProTool:@"ue_search_objects"
@@ -2766,7 +2775,8 @@ static NSDictionary *VMDataTypeProperty(NSString *defaultValue, NSString *allowe
   if ([name isEqualToString:@"read_memory_hex"] || [name isEqualToString:@"dissect_struct"]) return result;
   if ([name isEqualToString:@"list_toolbox_items"]) return result;
   if ([name isEqualToString:@"objc_search_classes"] || [name isEqualToString:@"objc_inspect_class"] ||
-      [name isEqualToString:@"search_bundle_scripts"] || [name isEqualToString:@"run_script"]) {
+      [name isEqualToString:@"search_bundle_scripts"] || [name isEqualToString:@"run_script"] ||
+      [name isEqualToString:@"swift_search_types"] || [name isEqualToString:@"swift_inspect_type"]) {
     return result;
   }
   if ([VMAuditLog currentSkill].length > 0) return result;
