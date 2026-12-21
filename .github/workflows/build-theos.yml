@@ -21,40 +21,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   GITHUB_ACTIONS: "true"
   FINALPACKAGE: "1"
   DEBUG: "0"
 
 jobs:
-  prepare:
-    name: Resolve schemes
-    runs-on: ubuntu-latest
-    outputs:
-      schemes: ${{ steps.select.outputs.schemes }}
-    steps:
-      - name: Select matrix
-        id: select
-        run: |
-          scheme="${{ github.event.inputs.scheme }}"
-          case "$scheme" in
-            rootless|rootfull)
-              echo "schemes=[\"$scheme\"]" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo 'schemes=["rootless","rootfull"]' >> "$GITHUB_OUTPUT"
-              ;;
-          esac
-
   build:
-    name: build-${{ matrix.scheme }}
-    needs: prepare
+    name: Build package
     runs-on: macos-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        scheme: ${{ fromJSON(needs.prepare.outputs.schemes) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -69,47 +49,81 @@ jobs:
           altlist: "true"
           orion: "true"
 
-      - name: Clean workspace
+      - name: Resolve scheme
+        id: scheme
         run: |
-          rm -rf .theos packages
-          make clean || true
-
-      - name: Build (${{ matrix.scheme }})
-        run: |
-          case "${{ matrix.scheme }}" in
+          scheme="${{ github.event.inputs.scheme }}"
+          case "$scheme" in
             rootless)
-              make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
+              echo "build_rootfull=false" >> "$GITHUB_OUTPUT"
+              echo "build_rootless=true" >> "$GITHUB_OUTPUT"
               ;;
             rootfull)
-              make clean package FINALPACKAGE=1 ARCHS=arm64 SKIP_TIPA=1
+              echo "build_rootfull=true" >> "$GITHUB_OUTPUT"
+              echo "build_rootless=false" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo "unknown scheme: ${{ matrix.scheme }}" >&2
-              exit 1
+              echo "build_rootfull=true" >> "$GITHUB_OUTPUT"
+              echo "build_rootless=true" >> "$GITHUB_OUTPUT"
               ;;
           esac
 
+      - name: Build (rootfull)
+        id: build_rootfull
+        if: steps.scheme.outputs.build_rootfull == 'true'
+        continue-on-error: true
+        run: |
+          rm -rf .theos packages build-logs/rootfull
+          make clean || true
+          make clean package FINALPACKAGE=1 ARCHS=arm64 SKIP_TIPA=1
+
+      - name: Save logs (rootfull)
+        if: ${{ !cancelled() && steps.build_rootfull.outcome != 'skipped' }}
+        run: |
+          mkdir -p build-logs/rootfull
+          cp -R .theos build-logs/rootfull/ 2>/dev/null || true
+
+      - name: Upload deb (rootfull)
+        if: steps.scheme.outputs.build_rootfull == 'true' && steps.build_rootfull.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: VansonMod-rootfull
+          path: packages/*.deb
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Build (rootless)
+        id: build_rootless
+        if: ${{ !cancelled() && steps.scheme.outputs.build_rootless == 'true' }}
+        continue-on-error: true
+        run: |
+          rm -rf .theos packages build-logs/rootless
+          make clean || true
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ARCHS=arm64
+
       - name: Build TIPA (rootless only)
-        if: matrix.scheme == 'rootless'
+        if: ${{ !cancelled() && steps.scheme.outputs.build_rootless == 'true' && steps.build_rootless.outcome == 'success' }}
         continue-on-error: true
         run: |
           make tipa
 
-      - name: List packages
+      - name: Save logs (rootless)
+        if: ${{ !cancelled() && steps.build_rootless.outcome != 'skipped' }}
         run: |
-          ls -la packages || true
-          find packages -maxdepth 1 \( -name "*.deb" -o -name "*.tipa" \) -print 2>/dev/null || true
+          mkdir -p build-logs/rootless
+          cp -R .theos build-logs/rootless/ 2>/dev/null || true
 
-      - name: Upload debs
+      - name: Upload deb (rootless)
+        if: steps.scheme.outputs.build_rootless == 'true' && steps.build_rootless.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: VansonMod-${{ matrix.scheme }}
+          name: VansonMod-rootless
           path: packages/*.deb
           retention-days: 14
           if-no-files-found: error
 
       - name: Upload TIPA (rootless only)
-        if: matrix.scheme == 'rootless'
+        if: steps.scheme.outputs.build_rootless == 'true' && steps.build_rootless.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: VansonMod-tipa-rootless
@@ -117,12 +131,29 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+      - name: List packages
+        if: always()
+        run: |
+          ls -la packages || true
+          find packages -maxdepth 1 \( -name "*.deb" -o -name "*.tipa" \) -print 2>/dev/null || true
+
+      - name: Verify build results
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "${{ steps.scheme.outputs.build_rootfull }}" = "true" ] && [ "${{ steps.build_rootfull.outcome }}" != "success" ]; then
+            echo "rootfull build failed" >&2
+            exit 1
+          fi
+          if [ "${{ steps.scheme.outputs.build_rootless }}" = "true" ] && [ "${{ steps.build_rootless.outcome }}" != "success" ]; then
+            echo "rootless build failed" >&2
+            exit 1
+          fi
+
       - name: Upload build logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log-${{ matrix.scheme }}
-          path: .theos/
+          name: build-log
+          path: build-logs/
           retention-days: 7
-          include-hidden-files: true
           if-no-files-found: warn
