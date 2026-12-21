@@ -260,12 +260,6 @@ static BOOL VMMCPToolRequiresWriteAccess(NSString *proName) {
   return proName.length > 0 && [names containsObject:proName];
 }
 
-static NSError *VMNotImplementedError(NSString *toolName) {
-  return VMToolError(VMToolRegistryErrorNotImplemented,
-                     [NSString stringWithFormat:@"tool '%@' is not implemented yet (NotImplemented)",
-                                                toolName ?: @"?"]);
-}
-
 static NSError *VMUnsupportedError(NSString *message) {
   return VMToolError(VMToolRegistryErrorUnsupported, message ?: @"unsupported in current environment");
 }
