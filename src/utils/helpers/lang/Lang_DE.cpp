@@ -958,6 +958,21 @@ std::map<std::string, std::string> Lang_DE::getStrings() {
     {"Timeline_Restore_Values_Success_Fmt", "%lu Speicherwerte wiederhergestellt"},
     {"Timeline_Restore_Values_Title", "Speicherwerte wiederherstellen"},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "Befehle %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "Standardprotokoll MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "CHEAT ENGINE ENDPUNKT"},
+    {"MCP_Card_MCPEndpoint", "MCP ENDPUNKT (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "SICHERHEITSGATE"},
+    {"MCP_Card_Export", "KONFIGURATION & EXPORT"},
+    {"MCP_Desc_LoopbackOnly", "Nur auf Loopback lauschen; PC-Clients benötigen USB-Weiterleitung"},
+    {"MCP_Desc_CEAllowWrite", "Speicherschreiben über das CE-Protokoll erlauben (standardmäßig aus)"},
+    {"MCP_Desc_BearerAuth", "Bearer-Token erforderlich; wenn aus, kann jedes Gerät im LAN MCP aufrufen"},
+    {"MCP_Desc_MCPAllowWrite", "MCP-Speicherschreiben und Watchpoints erlauben (standardmäßig aus)"},
   };
 }
 

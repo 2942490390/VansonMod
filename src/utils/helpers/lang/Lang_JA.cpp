@@ -958,6 +958,21 @@ std::map<std::string, std::string> Lang_JA::getStrings() {
     {"Timeline_Restore_Values_Success_Fmt", "%lu 個のメモリ値を復元しました"},
     {"Timeline_Restore_Values_Title", "メモリ値を復元"},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "コマンド %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "既定のプロトコル MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "CHEAT ENGINE エンドポイント"},
+    {"MCP_Card_MCPEndpoint", "MCP エンドポイント (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "セキュリティゲート"},
+    {"MCP_Card_Export", "設定とエクスポート"},
+    {"MCP_Desc_LoopbackOnly", "ループバックのみで待ち受け、PC からは USB 転送が必要です"},
+    {"MCP_Desc_CEAllowWrite", "CE プロトコル経由のメモリ書き込みを許可（既定はオフ）"},
+    {"MCP_Desc_BearerAuth", "Bearer Token を検証します。オフにすると LAN 内の任意の端末から MCP を呼び出せます"},
+    {"MCP_Desc_MCPAllowWrite", "MCP のメモリ書き込みとウォッチポイントを許可（既定はオフ）"},
   };
 }
 

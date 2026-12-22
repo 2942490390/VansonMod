@@ -957,6 +957,21 @@ std::map<std::string, std::string> Lang_CN::getStrings() {
     {"Export_Hint_LAN_Fmt", "LAN 已开启：配置 URL 使用主 LAN IP http://%@:%d/mcp（PC 端需与手机处于同一局域网）；USB 回环仍可用 http://127.0.0.1:%d/mcp（PC 端 iproxy %d %d 或 adb forward tcp:%d tcp:%d）。Bearer 鉴权：%@；Origin 仅允许本机 LAN IP 与回环来源；写闸门仍受「允许 MCP 写入与断点」控制。"},
     {"Export_Hint_Loopback_Fmt", "仅限 USB 本机（127.0.0.1）：同设备 Agent 可直接使用回环地址 http://127.0.0.1:%d/mcp；PC 上的 Cursor / Codex / CodeBuddy / Antigravity / Claude 等客户端需先做 USB 转发：iproxy %d %d（或 adb forward tcp:%d tcp:%d）。LAN 未开启；Bearer 鉴权：%@；写闸门仍受「允许 MCP 写入与断点」控制。"},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "命令 %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "默认协议版本 MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "CHEAT ENGINE 端点"},
+    {"MCP_Card_MCPEndpoint", "MCP 端点 (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "安全闸门"},
+    {"MCP_Card_Export", "配置与导出"},
+    {"MCP_Desc_LoopbackOnly", "仅监听本机回环地址，PC 端需通过 USB 转发访问"},
+    {"MCP_Desc_CEAllowWrite", "允许通过 CE 协议写入内存（默认关闭）"},
+    {"MCP_Desc_BearerAuth", "校验 Bearer Token；关闭后局域网内任何设备均可调用 MCP"},
+    {"MCP_Desc_MCPAllowWrite", "允许 MCP 写入内存与设置断点（默认关闭）"},
   };
 }
 

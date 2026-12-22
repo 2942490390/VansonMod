@@ -958,6 +958,21 @@ std::map<std::string, std::string> Lang_AR::getStrings() {
     {"Timeline_Restore_Values_Success_Fmt", "تمت استعادة %lu قيمة في الذاكرة"},
     {"Timeline_Restore_Values_Title", "استعادة قيم الذاكرة"},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "الأوامر %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "البروتوكول الافتراضي MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "نقطة نهاية CHEAT ENGINE"},
+    {"MCP_Card_MCPEndpoint", "نقطة نهاية MCP (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "بوابة الأمان"},
+    {"MCP_Card_Export", "الإعدادات والتصدير"},
+    {"MCP_Desc_LoopbackOnly", "الاستماع على الاتصال المحلي فقط؛ تحتاج تطبيقات الحاسوب إلى تمرير USB"},
+    {"MCP_Desc_CEAllowWrite", "السماح بكتابة الذاكرة عبر بروتوكول CE (معطّل افتراضيًا)"},
+    {"MCP_Desc_BearerAuth", "يتطلب Bearer Token؛ عند التعطيل يمكن لأي جهاز على الشبكة المحلية استدعاء MCP"},
+    {"MCP_Desc_MCPAllowWrite", "السماح لـ MCP بكتابة الذاكرة وتعيين نقاط المراقبة (معطّل افتراضيًا)"},
   };
 }
 

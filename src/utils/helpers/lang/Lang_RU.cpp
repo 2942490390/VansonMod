@@ -958,6 +958,21 @@ std::map<std::string, std::string> Lang_RU::getStrings() {
     {"Timeline_Restore_Values_Success_Fmt", "Восстановлено значений памяти: %lu"},
     {"Timeline_Restore_Values_Title", "Восстановить значения памяти"},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "Команды %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "Протокол по умолчанию MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "КОНЕЧНАЯ ТОЧКА CHEAT ENGINE"},
+    {"MCP_Card_MCPEndpoint", "КОНЕЧНАЯ ТОЧКА MCP (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "ЗАЩИТНЫЕ ОГРАНИЧЕНИЯ"},
+    {"MCP_Card_Export", "НАСТРОЙКА И ЭКСПОРТ"},
+    {"MCP_Desc_LoopbackOnly", "Прослушивание только на loopback; клиентам на ПК нужна USB-переадресация"},
+    {"MCP_Desc_CEAllowWrite", "Разрешить запись в память по протоколу CE (по умолчанию выключено)"},
+    {"MCP_Desc_BearerAuth", "Требуется Bearer Token; при отключении любое устройство в локальной сети сможет вызывать MCP"},
+    {"MCP_Desc_MCPAllowWrite", "Разрешить MCP запись в память и точки просмотра (по умолчанию выключено)"},
   };
 }
 

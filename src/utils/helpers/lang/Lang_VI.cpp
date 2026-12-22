@@ -958,6 +958,21 @@ std::map<std::string, std::string> Lang_VI::getStrings() {
     {"Timeline_Restore_Values_Success_Fmt", "Đã khôi phục %lu giá trị bộ nhớ"},
     {"Timeline_Restore_Values_Title", "Khôi phục giá trị bộ nhớ"},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "Lệnh %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "Giao thức mặc định MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "ĐIỂM CUỐI CHEAT ENGINE"},
+    {"MCP_Card_MCPEndpoint", "ĐIỂM CUỐI MCP (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "CỔNG AN TOÀN"},
+    {"MCP_Card_Export", "CẤU HÌNH VÀ XUẤT"},
+    {"MCP_Desc_LoopbackOnly", "Chỉ lắng nghe trên loopback; ứng dụng PC cần chuyển tiếp USB"},
+    {"MCP_Desc_CEAllowWrite", "Cho phép ghi bộ nhớ qua giao thức CE (mặc định tắt)"},
+    {"MCP_Desc_BearerAuth", "Yêu cầu Bearer Token; khi tắt, mọi thiết bị trong mạng LAN đều có thể gọi MCP"},
+    {"MCP_Desc_MCPAllowWrite", "Cho phép MCP ghi bộ nhớ và đặt điểm theo dõi (mặc định tắt)"},
   };
 }
 

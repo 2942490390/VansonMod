@@ -958,6 +958,21 @@ std::map<std::string, std::string> Lang_PT::getStrings() {
     {"Timeline_Restore_Values_Success_Fmt", "%lu valores de memória restaurados"},
     {"Timeline_Restore_Values_Title", "Restaurar valores de memória"},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "Comandos %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "Protocolo padrão MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "ENDPOINT CHEAT ENGINE"},
+    {"MCP_Card_MCPEndpoint", "ENDPOINT MCP (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "TRAVA DE SEGURANÇA"},
+    {"MCP_Card_Export", "CONFIGURAÇÃO E EXPORTAÇÃO"},
+    {"MCP_Desc_LoopbackOnly", "Escutar apenas em loopback; clientes de PC precisam de encaminhamento USB"},
+    {"MCP_Desc_CEAllowWrite", "Permitir gravações na memória pelo protocolo CE (desativado por padrão)"},
+    {"MCP_Desc_BearerAuth", "Exige um Bearer Token; quando desativado, qualquer dispositivo na LAN pode chamar o MCP"},
+    {"MCP_Desc_MCPAllowWrite", "Permitir gravações na memória e pontos de observação do MCP (desativado por padrão)"},
   };
 }
 

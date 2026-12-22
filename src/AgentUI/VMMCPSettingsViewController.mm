@@ -10,7 +10,206 @@
 #import "../Agent/CE/VMCEServer.h"
 #import "include/VMLocalization.h"
 
+#include <math.h>
+
 #define TR(key) ([[VMLocalization shared] localizedString:key])
+
+typedef NS_ENUM(NSInteger, VMPillStyle) {
+  VMPillStyleNeutral = 0,
+  VMPillStyleAccent,
+  VMPillStyleOnline,
+  VMPillStyleOffline
+};
+
+static UIColor *VMAgentAccentColor(void) {
+  return [UIColor systemPurpleColor];
+}
+
+static UIColor *VMAgentSoftAccentColor(void) {
+  return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+    UIColor *base = [[UIColor systemPurpleColor] resolvedColorWithTraitCollection:traits];
+    CGFloat alpha = (traits.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.26 : 0.13;
+    return [base colorWithAlphaComponent:alpha];
+  }];
+}
+
+static UIColor *VMAgentOnlineTextColor(void) {
+  return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+    if (traits.userInterfaceStyle == UIUserInterfaceStyleDark) {
+      return [UIColor systemGreenColor];
+    }
+    return [UIColor colorWithRed:0.09 green:0.50 blue:0.23 alpha:1.0];
+  }];
+}
+
+static UIColor *VMAgentOnlinePillBackgroundColor(void) {
+  return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+    UIColor *base = [[UIColor systemGreenColor] resolvedColorWithTraitCollection:traits];
+    CGFloat alpha = (traits.userInterfaceStyle == UIUserInterfaceStyleDark) ? 0.24 : 0.15;
+    return [base colorWithAlphaComponent:alpha];
+  }];
+}
+
+static UIColor *VMAgentCardColor(void) {
+  return [UIColor secondarySystemGroupedBackgroundColor];
+}
+
+static UIColor *VMAgentPageColor(void) {
+  return [UIColor systemGroupedBackgroundColor];
+}
+
+@interface VMPillLabel : UILabel
+@property (nonatomic, assign) UIEdgeInsets contentInsets;
+@end
+
+@implementation VMPillLabel
+
+- (instancetype)initWithFrame:(CGRect)frame {
+  self = [super initWithFrame:frame];
+  if (self) {
+    _contentInsets = UIEdgeInsetsMake(4, 9, 4, 9);
+    self.textAlignment = NSTextAlignmentCenter;
+    self.lineBreakMode = NSLineBreakByWordWrapping;
+    self.numberOfLines = 0;
+    self.layer.masksToBounds = YES;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
+  }
+  return self;
+}
+
+- (void)drawTextInRect:(CGRect)rect {
+  UIEdgeInsets insets = self.contentInsets;
+  CGRect insetRect = CGRectMake(rect.origin.x + insets.left,
+                                rect.origin.y + insets.top,
+                                MAX(0, rect.size.width - insets.left - insets.right),
+                                MAX(0, rect.size.height - insets.top - insets.bottom));
+  [super drawTextInRect:insetRect];
+}
+
+- (CGSize)sizeThatFits:(CGSize)size {
+  UIEdgeInsets insets = self.contentInsets;
+  CGFloat maxWidth = size.width > 0 ? MAX(0, size.width - insets.left - insets.right) : CGFLOAT_MAX;
+  CGFloat maxHeight = size.height > 0 ? MAX(0, size.height - insets.top - insets.bottom) : CGFLOAT_MAX;
+  CGSize inner = [super sizeThatFits:CGSizeMake(maxWidth, maxHeight)];
+  return CGSizeMake(ceil(inner.width) + insets.left + insets.right,
+                    ceil(inner.height) + insets.top + insets.bottom);
+}
+
+- (CGSize)intrinsicContentSize {
+  CGSize size = [super intrinsicContentSize];
+  UIEdgeInsets insets = self.contentInsets;
+  return CGSizeMake(ceil(size.width) + insets.left + insets.right,
+                    ceil(size.height) + insets.top + insets.bottom);
+}
+
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  CGFloat height = self.bounds.size.height;
+  self.layer.cornerRadius = height > 0 ? height / 2.0 : 0;
+}
+
+@end
+
+@interface VMBadgeFlowView : UIView
+@property (nonatomic, strong) NSMutableArray<UIView *> *badges;
+@property (nonatomic, assign) CGFloat horizontalSpacing;
+@property (nonatomic, assign) CGFloat verticalSpacing;
+@property (nonatomic, assign) CGFloat lastLayoutWidth;
+- (void)addBadge:(UIView *)badge;
+- (void)vm_reflow;
+@end
+
+@implementation VMBadgeFlowView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+  self = [super initWithFrame:frame];
+  if (self) {
+    _badges = [NSMutableArray array];
+    _horizontalSpacing = 6;
+    _verticalSpacing = 6;
+    self.translatesAutoresizingMaskIntoConstraints = NO;
+  }
+  return self;
+}
+
+- (void)addBadge:(UIView *)badge {
+  if (!badge) return;
+  [self.badges addObject:badge];
+  [self addSubview:badge];
+  [self vm_reflow];
+}
+
+- (CGFloat)vm_layoutForWidth:(CGFloat)width apply:(BOOL)apply {
+  if (width <= 0) return 0;
+  BOOL rtl = (self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft);
+  CGFloat x = 0;
+  CGFloat y = 0;
+  CGFloat rowHeight = 0;
+  for (UIView *badge in self.badges) {
+    CGSize natural = [badge sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)];
+    CGFloat w = ceil(natural.width);
+    CGFloat h = ceil(natural.height);
+    if (w > width) {
+      w = width;
+      h = ceil([badge sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)].height);
+    }
+    if (w <= 0) w = 1;
+    if (x > 0.5 && x + w > width + 0.5) {
+      x = 0;
+      y += rowHeight + self.verticalSpacing;
+      rowHeight = 0;
+    }
+    if (apply) {
+      CGFloat originX = rtl ? (width - x - w) : x;
+      badge.frame = CGRectMake(originX, y, w, h);
+    }
+    rowHeight = MAX(rowHeight, h);
+    x += w + self.horizontalSpacing;
+  }
+  return ceil(y + rowHeight);
+}
+
+- (void)vm_reflow {
+  CGFloat width = self.bounds.size.width;
+  if (width <= 0) {
+    width = MAX(1, [UIScreen mainScreen].bounds.size.width - 64.0);
+  }
+  CGFloat height = [self vm_layoutForWidth:width apply:NO];
+  if (fabs(height - self.bounds.size.height) > 0.5 || fabs(width - self.lastLayoutWidth) > 0.5) {
+    [self invalidateIntrinsicContentSize];
+  }
+  [self setNeedsLayout];
+}
+
+- (CGSize)intrinsicContentSize {
+  CGFloat width = self.bounds.size.width;
+  if (width <= 0) {
+    width = MAX(1, [UIScreen mainScreen].bounds.size.width - 64.0);
+  }
+  CGFloat height = [self vm_layoutForWidth:width apply:NO];
+  return CGSizeMake(UIViewNoIntrinsicMetric, height);
+}
+
+- (CGSize)sizeThatFits:(CGSize)size {
+  CGFloat width = size.width;
+  if (width <= 0 || width == CGFLOAT_MAX) {
+    width = self.bounds.size.width > 0 ? self.bounds.size.width : MAX(1, [UIScreen mainScreen].bounds.size.width - 64.0);
+  }
+  return CGSizeMake(width, [self vm_layoutForWidth:width apply:NO]);
+}
+
+- (void)layoutSubviews {
+  [super layoutSubviews];
+  CGFloat width = self.bounds.size.width;
+  if (width <= 0) return;
+  if (fabs(width - self.lastLayoutWidth) > 0.5) {
+    self.lastLayoutWidth = width;
+    [self invalidateIntrinsicContentSize];
+  }
+  [self vm_layoutForWidth:width apply:YES];
+}
+
+@end
 
 @interface VMMCPSettingsViewController () <UITextFieldDelegate>
 
@@ -53,6 +252,17 @@
 @property (nonatomic, strong) UILabel *mcpNoteLabel;
 @property (nonatomic, strong) UILabel *mcpLanWarningLabel;
 
+@property (nonatomic, strong) VMBadgeFlowView *ceBadgeFlow;
+@property (nonatomic, strong) VMBadgeFlowView *mcpBadgeFlow;
+@property (nonatomic, strong) UILabel *ceReasonLabel;
+@property (nonatomic, strong) UILabel *mcpReasonLabel;
+@property (nonatomic, strong) UILabel *ceProBadgeLabel;
+@property (nonatomic, strong) UILabel *ceServerBadgeLabel;
+@property (nonatomic, strong) UILabel *ceCommandBadgeLabel;
+@property (nonatomic, strong) UILabel *mcpProBadgeLabel;
+@property (nonatomic, strong) UILabel *mcpProtocolBadgeLabel;
+@property (nonatomic, strong) UILabel *mcpToolsReqBadgeLabel;
+
 @property (nonatomic, strong) UITextView *logTextView;
 @property (nonatomic, strong) UIButton *logCopyButton;
 @property (nonatomic, strong) UIButton *clearLogButton;
@@ -80,6 +290,19 @@
                  title:(NSString *)title
              revertTo:(NSString *)defaultTitle;
 - (void)vm_appendLogLine:(NSString *)line;
+- (VMPillLabel *)vm_makePillLabel;
+- (void)vm_applyPillStyle:(VMPillStyle)style toPill:(UILabel *)pill;
+- (UILabel *)vm_cardTitleLabel:(NSString *)text;
+- (UIView *)vm_cardWithContentView:(UIView *)contentView;
+- (UIView *)vm_settingRowWithTitle:(NSString *)title
+                        description:(NSString *)description
+                            control:(UIView *)control;
+- (UIView *)vm_separatorView;
+- (void)vm_stylePrimaryButton:(UIButton *)button;
+- (void)vm_styleSecondaryButton:(UIButton *)button;
+- (void)vm_styleTextButton:(UIButton *)button;
+- (void)vm_styleMenuButton:(UIButton *)button;
+- (void)vm_styleTextField:(UITextField *)field;
 
 @end
 
@@ -88,7 +311,7 @@
 - (void)viewDidLoad {
   [super viewDidLoad];
   self.title = TR(@"MCP_Title");
-  self.view.backgroundColor = [UIColor systemGroupedBackgroundColor];
+  self.view.backgroundColor = VMAgentPageColor();
   self.configFormat = VMAgentConfigFormatCursor;
   [self vm_setupUI];
   [self vm_installLogObserver];
@@ -116,6 +339,15 @@
   self.tabControl = [[UISegmentedControl alloc] initWithItems:@[ TR(@"MCP_Tab_CE"), TR(@"MCP_Tab_MCP") ]];
   self.tabControl.selectedSegmentIndex = 0;
   self.tabControl.translatesAutoresizingMaskIntoConstraints = NO;
+  self.tabControl.selectedSegmentTintColor = VMAgentAccentColor();
+  self.tabControl.backgroundColor = VMAgentSoftAccentColor();
+  self.tabControl.tintColor = VMAgentAccentColor();
+  UIFont *normalTabFont = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[UIFont systemFontOfSize:15 weight:UIFontWeightMedium]];
+  UIFont *selectedTabFont = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]];
+  [self.tabControl setTitleTextAttributes:@{ NSFontAttributeName: normalTabFont, NSForegroundColorAttributeName: [UIColor secondaryLabelColor] }
+                                 forState:UIControlStateNormal];
+  [self.tabControl setTitleTextAttributes:@{ NSFontAttributeName: selectedTabFont, NSForegroundColorAttributeName: [UIColor whiteColor] }
+                                 forState:UIControlStateSelected];
   [self.tabControl addTarget:self
                       action:@selector(vm_tabChanged:)
             forControlEvents:UIControlEventValueChanged];
@@ -133,14 +365,16 @@
 
   UIStackView *container = [[UIStackView alloc] initWithArrangedSubviews:@[ self.ceTabStack, self.mcpTabStack ]];
   container.axis = UILayoutConstraintAxisVertical;
-  container.spacing = 16;
+  container.spacing = 14;
   container.translatesAutoresizingMaskIntoConstraints = NO;
   [self.contentScroll addSubview:container];
 
   UILabel *logTitle = [[UILabel alloc] init];
   logTitle.text = TR(@"MCP_Log_Title");
-  logTitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+  logTitle.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]];
+  logTitle.adjustsFontForContentSizeCategory = YES;
   logTitle.textColor = [UIColor secondaryLabelColor];
+  logTitle.numberOfLines = 0;
   [logTitle setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
 
   self.logCopyButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -148,54 +382,78 @@
   [self.logCopyButton addTarget:self
                          action:@selector(vm_copyLog)
                forControlEvents:UIControlEventTouchUpInside];
+  [self vm_styleTextButton:self.logCopyButton];
+  [self.logCopyButton setContentCompressionResistancePriority:UILayoutPriorityRequired
+                                                     forAxis:UILayoutConstraintAxisHorizontal];
 
   self.clearLogButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [self.clearLogButton setTitle:TR(@"MCP_Log_Clear") forState:UIControlStateNormal];
   [self.clearLogButton addTarget:self
                           action:@selector(vm_clearLog)
                 forControlEvents:UIControlEventTouchUpInside];
+  [self vm_styleTextButton:self.clearLogButton];
+  [self.clearLogButton setContentCompressionResistancePriority:UILayoutPriorityRequired
+                                                       forAxis:UILayoutConstraintAxisHorizontal];
 
   UIStackView *logHeader = [[UIStackView alloc] initWithArrangedSubviews:@[
     logTitle, self.logCopyButton, self.clearLogButton
   ]];
   logHeader.axis = UILayoutConstraintAxisHorizontal;
   logHeader.alignment = UIStackViewAlignmentCenter;
-  logHeader.spacing = 12;
+  logHeader.spacing = 8;
   logHeader.translatesAutoresizingMaskIntoConstraints = NO;
-  [self.view addSubview:logHeader];
+
+  UIView *logCard = [[UIView alloc] init];
+  logCard.translatesAutoresizingMaskIntoConstraints = NO;
+  logCard.backgroundColor = VMAgentCardColor();
+  logCard.layer.cornerRadius = 16;
+  logCard.layer.cornerCurve = kCACornerCurveContinuous;
+  [self.view addSubview:logCard];
+  [logCard addSubview:logHeader];
 
   self.logTextView = [[UITextView alloc] init];
   self.logTextView.editable = NO;
   self.logTextView.selectable = YES;
   self.logTextView.alwaysBounceVertical = YES;
-  self.logTextView.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
-  self.logTextView.backgroundColor = [UIColor secondarySystemBackgroundColor];
-  self.logTextView.layer.cornerRadius = 8;
-  self.logTextView.textContainerInset = UIEdgeInsetsMake(8, 8, 8, 8);
+  self.logTextView.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption1] scaledFontForFont:[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular]];
+  self.logTextView.adjustsFontForContentSizeCategory = YES;
+  self.logTextView.backgroundColor = [UIColor tertiarySystemGroupedBackgroundColor];
+  self.logTextView.textColor = [UIColor labelColor];
+  self.logTextView.layer.cornerRadius = 10;
+  self.logTextView.layer.cornerCurve = kCACornerCurveContinuous;
+  self.logTextView.textContainerInset = UIEdgeInsetsMake(10, 10, 10, 10);
   self.logTextView.translatesAutoresizingMaskIntoConstraints = NO;
-  [self.view addSubview:self.logTextView];
+  [logCard addSubview:self.logTextView];
 
+  NSLayoutConstraint *logHeight = [self.logTextView.heightAnchor constraintEqualToConstant:140];
+  logHeight.priority = UILayoutPriorityDefaultHigh;
   UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
   [NSLayoutConstraint activateConstraints:@[
     [self.tabControl.topAnchor constraintEqualToAnchor:safe.topAnchor constant:12],
     [self.tabControl.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
     [self.tabControl.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+    [self.tabControl.heightAnchor constraintGreaterThanOrEqualToConstant:40],
 
     [self.contentScroll.topAnchor constraintEqualToAnchor:self.tabControl.bottomAnchor constant:10],
     [self.contentScroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
     [self.contentScroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
 
-    [logHeader.topAnchor constraintEqualToAnchor:self.contentScroll.bottomAnchor constant:8],
-    [logHeader.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
-    [logHeader.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+    [logCard.topAnchor constraintEqualToAnchor:self.contentScroll.bottomAnchor constant:8],
+    [logCard.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
+    [logCard.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
+    [logCard.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
 
-    [self.logTextView.topAnchor constraintEqualToAnchor:logHeader.bottomAnchor constant:6],
-    [self.logTextView.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
-    [self.logTextView.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
-    [self.logTextView.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
-    [self.logTextView.heightAnchor constraintEqualToConstant:150],
+    [logHeader.topAnchor constraintEqualToAnchor:logCard.topAnchor constant:12],
+    [logHeader.leadingAnchor constraintEqualToAnchor:logCard.leadingAnchor constant:12],
+    [logHeader.trailingAnchor constraintEqualToAnchor:logCard.trailingAnchor constant:-12],
 
-    [container.topAnchor constraintEqualToAnchor:self.contentScroll.contentLayoutGuide.topAnchor constant:16],
+    [self.logTextView.topAnchor constraintEqualToAnchor:logHeader.bottomAnchor constant:8],
+    [self.logTextView.leadingAnchor constraintEqualToAnchor:logCard.leadingAnchor constant:12],
+    [self.logTextView.trailingAnchor constraintEqualToAnchor:logCard.trailingAnchor constant:-12],
+    [self.logTextView.bottomAnchor constraintEqualToAnchor:logCard.bottomAnchor constant:-12],
+    logHeight,
+
+    [container.topAnchor constraintEqualToAnchor:self.contentScroll.contentLayoutGuide.topAnchor constant:8],
     [container.leadingAnchor constraintEqualToAnchor:self.contentScroll.frameLayoutGuide.leadingAnchor constant:16],
     [container.trailingAnchor constraintEqualToAnchor:self.contentScroll.frameLayoutGuide.trailingAnchor constant:-16],
     [container.bottomAnchor constraintEqualToAnchor:self.contentScroll.contentLayoutGuide.bottomAnchor constant:-16],
@@ -203,14 +461,32 @@
 }
 
 - (void)vm_buildControls {
-  self.ceStatusLabel = [[UILabel alloc] init];
-  self.ceStatusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-  self.ceStatusLabel.textColor = [UIColor secondaryLabelColor];
-  self.ceStatusLabel.numberOfLines = 0;
+  self.ceStatusLabel = [self vm_makePillLabel];
+  self.ceStatusLabel.text = TR(@"MCP_Badge_Offline");
+  [self vm_applyPillStyle:VMPillStyleOffline toPill:self.ceStatusLabel];
+
+  self.ceProBadgeLabel = [self vm_makePillLabel];
+  self.ceProBadgeLabel.text = TR(@"MCP_Badge_Pro");
+  [self vm_applyPillStyle:VMPillStyleAccent toPill:self.ceProBadgeLabel];
+
+  self.ceServerBadgeLabel = [self vm_makePillLabel];
+  self.ceServerBadgeLabel.text = TR(@"MCP_Badge_CEServer");
+  [self vm_applyPillStyle:VMPillStyleNeutral toPill:self.ceServerBadgeLabel];
+
+  self.ceCommandBadgeLabel = [self vm_makePillLabel];
+  self.ceCommandBadgeLabel.text = [NSString stringWithFormat:TR(@"MCP_Badge_CECommands_Fmt"), 0ULL];
+  [self vm_applyPillStyle:VMPillStyleNeutral toPill:self.ceCommandBadgeLabel];
+
+  self.ceReasonLabel = [[UILabel alloc] init];
+  self.ceReasonLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+  self.ceReasonLabel.textColor = [UIColor systemRedColor];
+  self.ceReasonLabel.numberOfLines = 0;
+  self.ceReasonLabel.hidden = YES;
 
   self.ceEndpointLabel = [[UILabel alloc] init];
-  self.ceEndpointLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
-  self.ceEndpointLabel.textColor = [UIColor secondaryLabelColor];
+  self.ceEndpointLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular]];
+  self.ceEndpointLabel.adjustsFontForContentSizeCategory = YES;
+  self.ceEndpointLabel.textColor = [UIColor labelColor];
   self.ceEndpointLabel.numberOfLines = 0;
 
   self.ceToggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -218,18 +494,24 @@
   [self.ceToggleButton addTarget:self
                           action:@selector(vm_toggleCE)
                 forControlEvents:UIControlEventTouchUpInside];
+  [self vm_stylePrimaryButton:self.ceToggleButton];
+  [self.ceToggleButton.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
 
   self.ceAddressButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [self.ceAddressButton setTitle:TR(@"MCP_Btn_CopyCEAddress") forState:UIControlStateNormal];
   [self.ceAddressButton addTarget:self
                            action:@selector(vm_copyCEAddress)
                  forControlEvents:UIControlEventTouchUpInside];
+  [self vm_styleSecondaryButton:self.ceAddressButton];
+  [self.ceAddressButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
 
   self.ceIproxyButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [self.ceIproxyButton setTitle:TR(@"MCP_Btn_CopyIproxy") forState:UIControlStateNormal];
   [self.ceIproxyButton addTarget:self
                           action:@selector(vm_copyCEIproxy)
                 forControlEvents:UIControlEventTouchUpInside];
+  [self vm_styleSecondaryButton:self.ceIproxyButton];
+  [self.ceIproxyButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
 
   self.ceLoopbackSwitch = [[UISwitch alloc] init];
   self.ceLoopbackSwitch.on = YES;
@@ -244,13 +526,13 @@
                forControlEvents:UIControlEventValueChanged];
 
   self.cePortField = [[UITextField alloc] init];
-  self.cePortField.borderStyle = UITextBorderStyleRoundedRect;
   self.cePortField.keyboardType = UIKeyboardTypeNumberPad;
   self.cePortField.textAlignment = NSTextAlignmentRight;
   self.cePortField.delegate = self;
   [self.cePortField addTarget:self
                        action:@selector(vm_cePortChanged:)
              forControlEvents:UIControlEventEditingDidEnd];
+  [self vm_styleTextField:self.cePortField];
   [self.cePortField.widthAnchor constraintEqualToConstant:92].active = YES;
 
   self.ceNoteLabel = [[UILabel alloc] init];
@@ -258,14 +540,35 @@
   self.ceNoteLabel.textColor = [UIColor tertiaryLabelColor];
   self.ceNoteLabel.numberOfLines = 0;
 
-  self.mcpStatusLabel = [[UILabel alloc] init];
-  self.mcpStatusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-  self.mcpStatusLabel.textColor = [UIColor secondaryLabelColor];
-  self.mcpStatusLabel.numberOfLines = 0;
+  self.mcpStatusLabel = [self vm_makePillLabel];
+  self.mcpStatusLabel.text = TR(@"MCP_Badge_Offline");
+  [self vm_applyPillStyle:VMPillStyleOffline toPill:self.mcpStatusLabel];
+
+  self.mcpProBadgeLabel = [self vm_makePillLabel];
+  self.mcpProBadgeLabel.text = TR(@"MCP_Badge_Pro");
+  [self vm_applyPillStyle:VMPillStyleAccent toPill:self.mcpProBadgeLabel];
+
+  self.mcpProtocolBadgeLabel = [self vm_makePillLabel];
+  NSString *initialProtocol = [VMMCPProtocol normalizedVersion:[VMAgentSettings sharedSettings].mcpProtocolVersion];
+  self.mcpProtocolBadgeLabel.text = [NSString stringWithFormat:TR(@"MCP_Badge_DefaultProtocol_Fmt"), initialProtocol];
+  [self vm_applyPillStyle:VMPillStyleNeutral toPill:self.mcpProtocolBadgeLabel];
+
+  self.mcpToolsReqBadgeLabel = [self vm_makePillLabel];
+  NSUInteger initialToolCount = [[VMToolRegistry shared] listMCPTools].count;
+  self.mcpToolsReqBadgeLabel.text = [NSString stringWithFormat:TR(@"MCP_Badge_ToolsReq_Fmt"),
+                                                               (unsigned long)initialToolCount, 0ULL];
+  [self vm_applyPillStyle:VMPillStyleNeutral toPill:self.mcpToolsReqBadgeLabel];
+
+  self.mcpReasonLabel = [[UILabel alloc] init];
+  self.mcpReasonLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+  self.mcpReasonLabel.textColor = [UIColor systemRedColor];
+  self.mcpReasonLabel.numberOfLines = 0;
+  self.mcpReasonLabel.hidden = YES;
 
   self.mcpEndpointLabel = [[UILabel alloc] init];
-  self.mcpEndpointLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
-  self.mcpEndpointLabel.textColor = [UIColor secondaryLabelColor];
+  self.mcpEndpointLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular]];
+  self.mcpEndpointLabel.adjustsFontForContentSizeCategory = YES;
+  self.mcpEndpointLabel.textColor = [UIColor labelColor];
   self.mcpEndpointLabel.numberOfLines = 0;
 
   self.mcpToggleButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -273,6 +576,8 @@
   [self.mcpToggleButton addTarget:self
                            action:@selector(vm_toggleMCP)
                  forControlEvents:UIControlEventTouchUpInside];
+  [self vm_stylePrimaryButton:self.mcpToggleButton];
+  [self.mcpToggleButton.heightAnchor constraintGreaterThanOrEqualToConstant:48].active = YES;
 
   self.mcpLoopbackSwitch = [[UISwitch alloc] init];
   self.mcpLoopbackSwitch.on = YES;
@@ -293,19 +598,25 @@
                 forControlEvents:UIControlEventValueChanged];
 
   self.mcpPortField = [[UITextField alloc] init];
-  self.mcpPortField.borderStyle = UITextBorderStyleRoundedRect;
   self.mcpPortField.keyboardType = UIKeyboardTypeNumberPad;
   self.mcpPortField.textAlignment = NSTextAlignmentRight;
   self.mcpPortField.delegate = self;
   [self.mcpPortField addTarget:self
                         action:@selector(vm_mcpPortChanged:)
               forControlEvents:UIControlEventEditingDidEnd];
+  [self vm_styleTextField:self.mcpPortField];
   [self.mcpPortField.widthAnchor constraintEqualToConstant:92].active = YES;
 
   self.tokenLabel = [[UILabel alloc] init];
-  self.tokenLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
-  self.tokenLabel.textColor = [UIColor secondaryLabelColor];
+  self.tokenLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular]];
+  self.tokenLabel.adjustsFontForContentSizeCategory = YES;
+  self.tokenLabel.textColor = [UIColor labelColor];
   self.tokenLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+  self.tokenLabel.numberOfLines = 1;
+  [self.tokenLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
+                                                  forAxis:UILayoutConstraintAxisHorizontal];
+  [self.tokenLabel setContentHuggingPriority:UILayoutPriorityDefaultLow
+                                     forAxis:UILayoutConstraintAxisHorizontal];
 
   self.revealButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [self.revealButton setTitle:TR(@"MCP_Btn_Show") forState:UIControlStateNormal];
@@ -314,18 +625,23 @@
               forControlEvents:UIControlEventTouchUpInside];
   [self.revealButton setContentHuggingPriority:UILayoutPriorityRequired
                                        forAxis:UILayoutConstraintAxisHorizontal];
+  [self vm_styleTextButton:self.revealButton];
 
   self.clipboardButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [self.clipboardButton setTitle:TR(@"MCP_Btn_CopyToken") forState:UIControlStateNormal];
   [self.clipboardButton addTarget:self
                            action:@selector(vm_copyToken)
                  forControlEvents:UIControlEventTouchUpInside];
+  [self vm_styleSecondaryButton:self.clipboardButton];
+  [self.clipboardButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
 
   self.regenerateButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [self.regenerateButton setTitle:TR(@"MCP_Btn_Regenerate") forState:UIControlStateNormal];
   [self.regenerateButton addTarget:self
                             action:@selector(vm_regenerateToken)
                   forControlEvents:UIControlEventTouchUpInside];
+  [self vm_styleSecondaryButton:self.regenerateButton];
+  [self.regenerateButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
 
   self.configFormatButton = [UIButton buttonWithType:UIButtonTypeSystem];
   self.configFormatButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
@@ -333,23 +649,29 @@
                              forState:UIControlStateNormal];
   self.configFormatButton.showsMenuAsPrimaryAction = YES;
   [self vm_rebuildConfigFormatMenu];
+  [self vm_styleMenuButton:self.configFormatButton];
 
   self.protocolVersionButton = [UIButton buttonWithType:UIButtonTypeSystem];
   self.protocolVersionButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
   self.protocolVersionButton.showsMenuAsPrimaryAction = YES;
   [self vm_rebuildProtocolVersionMenu];
+  [self vm_styleMenuButton:self.protocolVersionButton];
 
   self.configCopyButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [self.configCopyButton setTitle:TR(@"MCP_Btn_CopyConfig") forState:UIControlStateNormal];
   [self.configCopyButton addTarget:self
                             action:@selector(vm_copyMCPConfig)
                   forControlEvents:UIControlEventTouchUpInside];
+  [self vm_styleSecondaryButton:self.configCopyButton];
+  [self.configCopyButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
 
   self.endpointCopyButton = [UIButton buttonWithType:UIButtonTypeSystem];
   [self.endpointCopyButton setTitle:TR(@"MCP_Btn_CopyEndpoint") forState:UIControlStateNormal];
   [self.endpointCopyButton addTarget:self
                               action:@selector(vm_copyEndpointURL)
                     forControlEvents:UIControlEventTouchUpInside];
+  [self vm_styleSecondaryButton:self.endpointCopyButton];
+  [self.endpointCopyButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
 
   self.configHintLabel = [[UILabel alloc] init];
   self.configHintLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
@@ -380,35 +702,119 @@
 }
 
 - (UIStackView *)vm_buildCETabStack {
+  self.ceBadgeFlow = [[VMBadgeFlowView alloc] init];
+  [self.ceBadgeFlow addBadge:self.ceStatusLabel];
+  [self.ceBadgeFlow addBadge:self.ceProBadgeLabel];
+  [self.ceBadgeFlow addBadge:self.ceServerBadgeLabel];
+  [self.ceBadgeFlow addBadge:self.ceCommandBadgeLabel];
+  UIStackView *badgeSection = [[UIStackView alloc] initWithArrangedSubviews:@[
+    self.ceBadgeFlow, self.ceReasonLabel
+  ]];
+  badgeSection.axis = UILayoutConstraintAxisVertical;
+  badgeSection.spacing = 6;
+
+  UIStackView *endpointContent = [[UIStackView alloc] initWithArrangedSubviews:@[
+    [self vm_cardTitleLabel:TR(@"MCP_Card_CEEndpoint")], self.ceEndpointLabel
+  ]];
+  endpointContent.axis = UILayoutConstraintAxisVertical;
+  endpointContent.spacing = 8;
+  UIView *endpointCard = [self vm_cardWithContentView:endpointContent];
+
   UIStackView *copyRow = [[UIStackView alloc] initWithArrangedSubviews:@[
     self.ceAddressButton, self.ceIproxyButton
   ]];
   copyRow.axis = UILayoutConstraintAxisHorizontal;
   copyRow.distribution = UIStackViewDistributionFillEqually;
-  copyRow.spacing = 8;
+  copyRow.spacing = 10;
 
   UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[
     self.ceToggleButton, copyRow
   ]];
   actions.axis = UILayoutConstraintAxisVertical;
-  actions.spacing = 8;
+  actions.spacing = 10;
+
+  UIStackView *gateStack = [[UIStackView alloc] initWithArrangedSubviews:@[
+    [self vm_cardTitleLabel:TR(@"MCP_Card_SecurityGate")],
+    [self vm_settingRowWithTitle:TR(@"MCP_Row_LoopbackOnly")
+                     description:TR(@"MCP_Desc_LoopbackOnly")
+                         control:self.ceLoopbackSwitch],
+    [self vm_separatorView],
+    [self vm_settingRowWithTitle:TR(@"MCP_Row_CEAllowWrite")
+                     description:TR(@"MCP_Desc_CEAllowWrite")
+                         control:self.ceWriteSwitch],
+    [self vm_separatorView],
+    [self vm_settingRowWithTitle:TR(@"MCP_Row_ListenPort")
+                     description:nil
+                         control:self.cePortField],
+    self.ceLanWarningLabel,
+  ]];
+  gateStack.axis = UILayoutConstraintAxisVertical;
+  gateStack.spacing = 12;
+  UIView *gateCard = [self vm_cardWithContentView:gateStack];
 
   UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
-    [self vm_titledStack:TR(@"MCP_Row_Status") content:self.ceStatusLabel],
-    [self vm_titledStack:TR(@"MCP_Row_Endpoint") content:self.ceEndpointLabel],
-    actions,
-    [self vm_rowWithTitle:TR(@"MCP_Row_LoopbackOnly") control:self.ceLoopbackSwitch],
-    [self vm_rowWithTitle:TR(@"MCP_Row_CEAllowWrite") control:self.ceWriteSwitch],
-    [self vm_rowWithTitle:TR(@"MCP_Row_ListenPort") control:self.cePortField],
-    self.ceLanWarningLabel,
-    self.ceNoteLabel,
+    badgeSection, endpointCard, actions, gateCard, self.ceNoteLabel
   ]];
   stack.axis = UILayoutConstraintAxisVertical;
-  stack.spacing = 16;
+  stack.spacing = 14;
   return stack;
 }
 
 - (UIStackView *)vm_buildMCPTabStack {
+  self.mcpBadgeFlow = [[VMBadgeFlowView alloc] init];
+  [self.mcpBadgeFlow addBadge:self.mcpStatusLabel];
+  [self.mcpBadgeFlow addBadge:self.mcpProBadgeLabel];
+  [self.mcpBadgeFlow addBadge:self.mcpProtocolBadgeLabel];
+  [self.mcpBadgeFlow addBadge:self.mcpToolsReqBadgeLabel];
+  UIStackView *badgeSection = [[UIStackView alloc] initWithArrangedSubviews:@[
+    self.mcpBadgeFlow, self.mcpReasonLabel
+  ]];
+  badgeSection.axis = UILayoutConstraintAxisVertical;
+  badgeSection.spacing = 6;
+
+  UIStackView *endpointContent = [[UIStackView alloc] initWithArrangedSubviews:@[
+    [self vm_cardTitleLabel:TR(@"MCP_Card_MCPEndpoint")], self.mcpEndpointLabel
+  ]];
+  endpointContent.axis = UILayoutConstraintAxisVertical;
+  endpointContent.spacing = 8;
+  UIView *endpointCard = [self vm_cardWithContentView:endpointContent];
+
+  UIStackView *exportButtonRow = [[UIStackView alloc] initWithArrangedSubviews:@[
+    self.configCopyButton, self.endpointCopyButton
+  ]];
+  exportButtonRow.axis = UILayoutConstraintAxisHorizontal;
+  exportButtonRow.distribution = UIStackViewDistributionFillEqually;
+  exportButtonRow.spacing = 10;
+
+  UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[
+    self.mcpToggleButton, exportButtonRow
+  ]];
+  actions.axis = UILayoutConstraintAxisVertical;
+  actions.spacing = 10;
+
+  UIStackView *gateStack = [[UIStackView alloc] initWithArrangedSubviews:@[
+    [self vm_cardTitleLabel:TR(@"MCP_Card_SecurityGate")],
+    [self vm_settingRowWithTitle:TR(@"MCP_Row_LoopbackOnly")
+                     description:TR(@"MCP_Desc_LoopbackOnly")
+                         control:self.mcpLoopbackSwitch],
+    [self vm_separatorView],
+    [self vm_settingRowWithTitle:TR(@"MCP_Row_BearerAuth")
+                     description:TR(@"MCP_Desc_BearerAuth")
+                         control:self.mcpAuthSwitch],
+    [self vm_separatorView],
+    [self vm_settingRowWithTitle:TR(@"MCP_Row_MCPAllowWrite")
+                     description:TR(@"MCP_Desc_MCPAllowWrite")
+                         control:self.mcpWriteSwitch],
+    [self vm_separatorView],
+    [self vm_settingRowWithTitle:TR(@"MCP_Row_ListenPort")
+                     description:nil
+                         control:self.mcpPortField],
+    self.mcpLanWarningLabel,
+  ]];
+  gateStack.axis = UILayoutConstraintAxisVertical;
+  gateStack.spacing = 12;
+  UIView *gateCard = [self vm_cardWithContentView:gateStack];
+
   UIStackView *tokenLine = [[UIStackView alloc] initWithArrangedSubviews:@[
     self.tokenLabel, self.revealButton
   ]];
@@ -421,58 +827,203 @@
   ]];
   tokenActions.axis = UILayoutConstraintAxisHorizontal;
   tokenActions.distribution = UIStackViewDistributionFillEqually;
-  tokenActions.spacing = 8;
+  tokenActions.spacing = 10;
 
-  UIStackView *tokenStack = [[UIStackView alloc] initWithArrangedSubviews:@[
-    tokenLine, tokenActions
+  UIStackView *tokenContent = [[UIStackView alloc] initWithArrangedSubviews:@[
+    [self vm_cardTitleLabel:TR(@"MCP_Row_BearerToken")], tokenLine, tokenActions
   ]];
-  tokenStack.axis = UILayoutConstraintAxisVertical;
-  tokenStack.spacing = 6;
+  tokenContent.axis = UILayoutConstraintAxisVertical;
+  tokenContent.spacing = 10;
+  UIView *tokenCard = [self vm_cardWithContentView:tokenContent];
 
-  UIStackView *exportButtonRow = [[UIStackView alloc] initWithArrangedSubviews:@[
-    self.configCopyButton, self.endpointCopyButton
-  ]];
-  exportButtonRow.axis = UILayoutConstraintAxisHorizontal;
-  exportButtonRow.distribution = UIStackViewDistributionFillEqually;
-  exportButtonRow.spacing = 8;
-
-  UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[
-    self.mcpToggleButton, exportButtonRow
-  ]];
-  actions.axis = UILayoutConstraintAxisVertical;
-  actions.spacing = 8;
-
-  UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
-    [self vm_titledStack:TR(@"MCP_Row_Status") content:self.mcpStatusLabel],
-    [self vm_titledStack:TR(@"MCP_Row_Endpoint") content:self.mcpEndpointLabel],
-    actions,
-    [self vm_rowWithTitle:TR(@"MCP_Row_LoopbackOnly") control:self.mcpLoopbackSwitch],
-    [self vm_rowWithTitle:TR(@"MCP_Row_BearerAuth") control:self.mcpAuthSwitch],
-    [self vm_rowWithTitle:TR(@"MCP_Row_MCPAllowWrite") control:self.mcpWriteSwitch],
-    [self vm_titledStack:TR(@"MCP_Row_BearerToken") content:tokenStack],
-    [self vm_rowWithTitle:TR(@"MCP_Row_ListenPort") control:self.mcpPortField],
-    [self vm_rowWithTitle:TR(@"MCP_Row_DefaultProtocol") control:self.protocolVersionButton],
-    [self vm_rowWithTitle:TR(@"MCP_Row_AgentFormat") control:self.configFormatButton],
+  UIStackView *exportContent = [[UIStackView alloc] initWithArrangedSubviews:@[
+    [self vm_cardTitleLabel:TR(@"MCP_Card_Export")],
+    [self vm_settingRowWithTitle:TR(@"MCP_Row_DefaultProtocol")
+                     description:nil
+                         control:self.protocolVersionButton],
+    [self vm_separatorView],
+    [self vm_settingRowWithTitle:TR(@"MCP_Row_AgentFormat")
+                     description:nil
+                         control:self.configFormatButton],
+    [self vm_separatorView],
     self.configHintLabel,
     self.endpointVisibilityLabel,
-    self.mcpLanWarningLabel,
-    self.mcpNoteLabel,
+  ]];
+  exportContent.axis = UILayoutConstraintAxisVertical;
+  exportContent.spacing = 12;
+  UIView *exportCard = [self vm_cardWithContentView:exportContent];
+
+  UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[
+    badgeSection, endpointCard, actions, gateCard, tokenCard, exportCard, self.mcpNoteLabel
   ]];
   stack.axis = UILayoutConstraintAxisVertical;
-  stack.spacing = 16;
+  stack.spacing = 14;
   return stack;
 }
 
-- (UIView *)vm_rowWithTitle:(NSString *)title control:(UIView *)control {
-  UILabel *label = [[UILabel alloc] init];
-  label.text = title;
-  label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+- (VMPillLabel *)vm_makePillLabel {
+  VMPillLabel *label = [[VMPillLabel alloc] initWithFrame:CGRectZero];
+  label.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption1] scaledFontForFont:[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]];
+  label.adjustsFontForContentSizeCategory = YES;
   label.numberOfLines = 0;
-  UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[ label, control ]];
+  return label;
+}
+
+- (void)vm_applyPillStyle:(VMPillStyle)style toPill:(UILabel *)pill {
+  switch (style) {
+    case VMPillStyleOnline:
+      pill.backgroundColor = VMAgentOnlinePillBackgroundColor();
+      pill.textColor = VMAgentOnlineTextColor();
+      break;
+    case VMPillStyleAccent:
+      pill.backgroundColor = VMAgentSoftAccentColor();
+      pill.textColor = VMAgentAccentColor();
+      break;
+    case VMPillStyleOffline:
+    case VMPillStyleNeutral:
+    default:
+      pill.backgroundColor = [UIColor tertiarySystemFillColor];
+      pill.textColor = [UIColor secondaryLabelColor];
+      break;
+  }
+}
+
+- (UILabel *)vm_cardTitleLabel:(NSString *)text {
+  UILabel *label = [[UILabel alloc] init];
+  label.text = text;
+  label.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleFootnote] scaledFontForFont:[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold]];
+  label.adjustsFontForContentSizeCategory = YES;
+  label.textColor = [UIColor secondaryLabelColor];
+  label.numberOfLines = 0;
+  return label;
+}
+
+- (UIView *)vm_cardWithContentView:(UIView *)contentView {
+  UIView *card = [[UIView alloc] init];
+  card.translatesAutoresizingMaskIntoConstraints = NO;
+  card.backgroundColor = VMAgentCardColor();
+  card.layer.cornerRadius = 16;
+  card.layer.cornerCurve = kCACornerCurveContinuous;
+  contentView.translatesAutoresizingMaskIntoConstraints = NO;
+  [card addSubview:contentView];
+  [NSLayoutConstraint activateConstraints:@[
+    [contentView.topAnchor constraintEqualToAnchor:card.topAnchor constant:14],
+    [contentView.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14],
+    [contentView.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14],
+    [contentView.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-14],
+  ]];
+  return card;
+}
+
+- (UIView *)vm_settingRowWithTitle:(NSString *)title
+                        description:(NSString *)description
+                            control:(UIView *)control {
+  UILabel *titleLabel = [[UILabel alloc] init];
+  titleLabel.text = title;
+  titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:[UIFont systemFontOfSize:16 weight:UIFontWeightRegular]];
+  titleLabel.adjustsFontForContentSizeCategory = YES;
+  titleLabel.textColor = [UIColor labelColor];
+  titleLabel.numberOfLines = 0;
+
+  NSMutableArray<UIView *> *textViews = [NSMutableArray arrayWithObject:titleLabel];
+  if (description.length > 0) {
+    UILabel *descLabel = [[UILabel alloc] init];
+    descLabel.text = description;
+    descLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption1] scaledFontForFont:[UIFont systemFontOfSize:12 weight:UIFontWeightRegular]];
+    descLabel.adjustsFontForContentSizeCategory = YES;
+    descLabel.textColor = [UIColor secondaryLabelColor];
+    descLabel.numberOfLines = 0;
+    [textViews addObject:descLabel];
+  }
+  UIStackView *textStack = [[UIStackView alloc] initWithArrangedSubviews:textViews];
+  textStack.axis = UILayoutConstraintAxisVertical;
+  textStack.alignment = UIStackViewAlignmentLeading;
+  textStack.spacing = 2;
+
+  [control setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+  [control setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+  UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[ textStack, control ]];
   row.axis = UILayoutConstraintAxisHorizontal;
   row.alignment = UIStackViewAlignmentCenter;
   row.spacing = 12;
   return row;
+}
+
+- (UIView *)vm_separatorView {
+  UIView *view = [[UIView alloc] init];
+  view.translatesAutoresizingMaskIntoConstraints = NO;
+  view.backgroundColor = [UIColor separatorColor];
+  CGFloat scale = UIScreen.mainScreen.scale > 0 ? UIScreen.mainScreen.scale : 2.0;
+  [view.heightAnchor constraintEqualToConstant:1.0 / scale].active = YES;
+  return view;
+}
+
+- (void)vm_stylePrimaryButton:(UIButton *)button {
+  button.translatesAutoresizingMaskIntoConstraints = NO;
+  button.backgroundColor = VMAgentAccentColor();
+  [button setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+  button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline] scaledFontForFont:[UIFont systemFontOfSize:16 weight:UIFontWeightSemibold]];
+  button.titleLabel.adjustsFontForContentSizeCategory = YES;
+  button.titleLabel.numberOfLines = 0;
+  button.titleLabel.textAlignment = NSTextAlignmentCenter;
+  button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+  button.contentEdgeInsets = UIEdgeInsetsMake(12, 16, 12, 16);
+  button.layer.cornerRadius = 14;
+  button.layer.cornerCurve = kCACornerCurveContinuous;
+  button.layer.masksToBounds = YES;
+}
+
+- (void)vm_styleSecondaryButton:(UIButton *)button {
+  button.translatesAutoresizingMaskIntoConstraints = NO;
+  button.backgroundColor = VMAgentSoftAccentColor();
+  [button setTitleColor:VMAgentAccentColor() forState:UIControlStateNormal];
+  button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[UIFont systemFontOfSize:14 weight:UIFontWeightMedium]];
+  button.titleLabel.adjustsFontForContentSizeCategory = YES;
+  button.titleLabel.numberOfLines = 0;
+  button.titleLabel.textAlignment = NSTextAlignmentCenter;
+  button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+  button.contentEdgeInsets = UIEdgeInsetsMake(10, 10, 10, 10);
+  button.layer.cornerRadius = 12;
+  button.layer.cornerCurve = kCACornerCurveContinuous;
+  button.layer.masksToBounds = YES;
+}
+
+- (void)vm_styleTextButton:(UIButton *)button {
+  [button setTitleColor:VMAgentAccentColor() forState:UIControlStateNormal];
+  button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]];
+  button.titleLabel.adjustsFontForContentSizeCategory = YES;
+  button.titleLabel.numberOfLines = 0;
+  button.contentEdgeInsets = UIEdgeInsetsMake(4, 6, 4, 6);
+}
+
+- (void)vm_styleMenuButton:(UIButton *)button {
+  button.translatesAutoresizingMaskIntoConstraints = NO;
+  [button setTitleColor:VMAgentAccentColor() forState:UIControlStateNormal];
+  button.titleLabel.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]];
+  button.titleLabel.adjustsFontForContentSizeCategory = YES;
+  button.titleLabel.textAlignment = NSTextAlignmentRight;
+  button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
+  [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+  [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+}
+
+- (void)vm_styleTextField:(UITextField *)field {
+  field.translatesAutoresizingMaskIntoConstraints = NO;
+  field.borderStyle = UITextBorderStyleNone;
+  field.backgroundColor = [UIColor tertiarySystemFillColor];
+  field.textColor = [UIColor labelColor];
+  field.tintColor = VMAgentAccentColor();
+  field.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody] scaledFontForFont:[UIFont systemFontOfSize:15 weight:UIFontWeightRegular]];
+  field.adjustsFontForContentSizeCategory = YES;
+  field.layer.cornerRadius = 10;
+  field.layer.cornerCurve = kCACornerCurveContinuous;
+  field.layer.masksToBounds = YES;
+  field.contentVerticalAlignment = UIControlContentVerticalAlignmentCenter;
+  [field.heightAnchor constraintGreaterThanOrEqualToConstant:38].active = YES;
+}
+
+- (UIView *)vm_rowWithTitle:(NSString *)title control:(UIView *)control {
+  return [self vm_settingRowWithTitle:title description:nil control:control];
 }
 
 - (UIView *)vm_titledStack:(NSString *)title content:(UIView *)content {
@@ -575,20 +1126,21 @@
 
   VMCEServer *ceServer = [VMCEServer shared];
   int cePort = [self vm_currentCEPort];
-  if (ceServer.isRunning) {
-    self.ceStatusLabel.text = [NSString stringWithFormat:TR(@"MCP_CEStatus_Online_Fmt"),
-                                                         (unsigned long long)ceServer.requestCount];
-    self.ceStatusLabel.textColor = [UIColor systemGreenColor];
-    [self.ceToggleButton setTitle:TR(@"MCP_Btn_StopCE") forState:UIControlStateNormal];
-  } else {
-    NSMutableString *status = [NSMutableString stringWithString:TR(@"MCP_CEStatus_Offline")];
-    if (ceServer.lastError.length > 0) {
-      [status appendFormat:TR(@"MCP_Reason_Fmt"), ceServer.lastError];
-    }
-    self.ceStatusLabel.text = status;
-    self.ceStatusLabel.textColor = [UIColor secondaryLabelColor];
-    [self.ceToggleButton setTitle:TR(@"MCP_Btn_StartCE") forState:UIControlStateNormal];
+  BOOL ceOnline = ceServer.isRunning;
+  self.ceStatusLabel.text = ceOnline ? TR(@"MCP_Badge_Online") : TR(@"MCP_Badge_Offline");
+  [self vm_applyPillStyle:(ceOnline ? VMPillStyleOnline : VMPillStyleOffline) toPill:self.ceStatusLabel];
+  self.ceCommandBadgeLabel.text = [NSString stringWithFormat:TR(@"MCP_Badge_CECommands_Fmt"),
+                                                               (unsigned long long)ceServer.requestCount];
+  NSString *ceReason = @"";
+  if (!ceOnline && ceServer.lastError.length > 0) {
+    NSString *formatted = [NSString stringWithFormat:TR(@"MCP_Reason_Fmt"), ceServer.lastError];
+    ceReason = [formatted stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
   }
+  self.ceReasonLabel.text = ceReason;
+  self.ceReasonLabel.hidden = (ceReason.length == 0);
+  [self.ceBadgeFlow vm_reflow];
+  [self.ceToggleButton setTitle:(ceOnline ? TR(@"MCP_Btn_StopCE") : TR(@"MCP_Btn_StartCE"))
+                       forState:UIControlStateNormal];
   if (!settings.ceLoopbackOnly) {
     NSString *lanEndpoint = lanIP.length > 0
         ? [NSString stringWithFormat:@"%@:%d", lanIP, cePort]
@@ -611,23 +1163,23 @@
   int mcpPort = [self vm_currentMCPPort];
   NSUInteger toolCount = [[VMToolRegistry shared] listMCPTools].count;
   NSString *defaultProtocol = [VMMCPProtocol normalizedVersion:settings.mcpProtocolVersion];
-  NSString *baseStatus = [NSString stringWithFormat:TR(@"MCP_MCPStatus_Fmt"),
-                                                     defaultProtocol,
-                                                     (unsigned long)toolCount,
-                                                     (unsigned long long)mcpServer.requestCount];
-  if (mcpServer.isRunning) {
-    self.mcpStatusLabel.text = [NSString stringWithFormat:TR(@"MCP_Online_Fmt"), baseStatus];
-    self.mcpStatusLabel.textColor = [UIColor systemGreenColor];
-    [self.mcpToggleButton setTitle:TR(@"MCP_Btn_StopMCP") forState:UIControlStateNormal];
-  } else {
-    NSMutableString *status = [NSMutableString stringWithFormat:TR(@"MCP_Offline_Fmt"), baseStatus];
-    if (mcpServer.lastError.length > 0) {
-      [status appendFormat:TR(@"MCP_Reason_Fmt"), mcpServer.lastError];
-    }
-    self.mcpStatusLabel.text = status;
-    self.mcpStatusLabel.textColor = [UIColor secondaryLabelColor];
-    [self.mcpToggleButton setTitle:TR(@"MCP_Btn_StartMCP") forState:UIControlStateNormal];
+  BOOL mcpOnline = mcpServer.isRunning;
+  self.mcpStatusLabel.text = mcpOnline ? TR(@"MCP_Badge_Online") : TR(@"MCP_Badge_Offline");
+  [self vm_applyPillStyle:(mcpOnline ? VMPillStyleOnline : VMPillStyleOffline) toPill:self.mcpStatusLabel];
+  self.mcpProtocolBadgeLabel.text = [NSString stringWithFormat:TR(@"MCP_Badge_DefaultProtocol_Fmt"), defaultProtocol];
+  self.mcpToolsReqBadgeLabel.text = [NSString stringWithFormat:TR(@"MCP_Badge_ToolsReq_Fmt"),
+                                                                 (unsigned long)toolCount,
+                                                                 (unsigned long long)mcpServer.requestCount];
+  NSString *mcpReason = @"";
+  if (!mcpOnline && mcpServer.lastError.length > 0) {
+    NSString *formatted = [NSString stringWithFormat:TR(@"MCP_Reason_Fmt"), mcpServer.lastError];
+    mcpReason = [formatted stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
   }
+  self.mcpReasonLabel.text = mcpReason;
+  self.mcpReasonLabel.hidden = (mcpReason.length == 0);
+  [self.mcpBadgeFlow vm_reflow];
+  [self.mcpToggleButton setTitle:(mcpOnline ? TR(@"MCP_Btn_StopMCP") : TR(@"MCP_Btn_StartMCP"))
+                        forState:UIControlStateNormal];
 
   BOOL mcpLAN = !settings.mcpLoopbackOnly;
   BOOL authOn = settings.mcpBearerAuthEnabled;

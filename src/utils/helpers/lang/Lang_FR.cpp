@@ -958,6 +958,21 @@ std::map<std::string, std::string> Lang_FR::getStrings() {
     {"Timeline_Restore_Values_Success_Fmt", "%lu valeurs mémoire restaurées"},
     {"Timeline_Restore_Values_Title", "Restaurer les valeurs mémoire"},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "Commandes %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "Protocole par défaut MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "POINT DE TERMINAISON CHEAT ENGINE"},
+    {"MCP_Card_MCPEndpoint", "POINT DE TERMINAISON MCP (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "VERROUS DE SÉCURITÉ"},
+    {"MCP_Card_Export", "CONFIGURATION ET EXPORT"},
+    {"MCP_Desc_LoopbackOnly", "Écoute en boucle locale uniquement ; les clients PC nécessitent une redirection USB"},
+    {"MCP_Desc_CEAllowWrite", "Autoriser l’écriture en mémoire via le protocole CE (désactivé par défaut)"},
+    {"MCP_Desc_BearerAuth", "Exige un jeton Bearer ; une fois désactivé, tout appareil du réseau local peut appeler MCP"},
+    {"MCP_Desc_MCPAllowWrite", "Autoriser les écritures mémoire et points de surveillance MCP (désactivé par défaut)"},
   };
 }
 

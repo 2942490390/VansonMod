@@ -958,6 +958,21 @@ std::map<std::string, std::string> Lang_KO::getStrings() {
     {"Timeline_Restore_Values_Success_Fmt", "메모리 값 %lu개를 복원했습니다"},
     {"Timeline_Restore_Values_Title", "메모리 값 복원"},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "명령 %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "기본 프로토콜 MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "CHEAT ENGINE 엔드포인트"},
+    {"MCP_Card_MCPEndpoint", "MCP 엔드포인트 (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "보안 게이트"},
+    {"MCP_Card_Export", "설정 및 내보내기"},
+    {"MCP_Desc_LoopbackOnly", "루프백에서만 수신하며 PC 클라이언트는 USB 포워딩이 필요합니다"},
+    {"MCP_Desc_CEAllowWrite", "CE 프로토콜을 통한 메모리 쓰기 허용(기본값 꺼짐)"},
+    {"MCP_Desc_BearerAuth", "Bearer Token을 확인합니다. 끄면 LAN의 모든 기기에서 MCP를 호출할 수 있습니다"},
+    {"MCP_Desc_MCPAllowWrite", "MCP 메모리 쓰기 및 감시점 허용(기본값 꺼짐)"},
   };
 }
 

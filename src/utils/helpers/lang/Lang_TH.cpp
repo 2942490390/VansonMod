@@ -958,6 +958,21 @@ std::map<std::string, std::string> Lang_TH::getStrings() {
     {"Timeline_Restore_Values_Success_Fmt", "คืนค่าในหน่วยความจำแล้ว %lu ค่า"},
     {"Timeline_Restore_Values_Title", "คืนค่าหน่วยความจำ"},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "คำสั่ง %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "โปรโตคอลเริ่มต้น MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "ปลายทาง CHEAT ENGINE"},
+    {"MCP_Card_MCPEndpoint", "ปลายทาง MCP (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "ด่านความปลอดภัย"},
+    {"MCP_Card_Export", "การตั้งค่าและการส่งออก"},
+    {"MCP_Desc_LoopbackOnly", "รับฟังเฉพาะลูปแบ็ก ไคลเอนต์พีซีต้องใช้การส่งต่อผ่าน USB"},
+    {"MCP_Desc_CEAllowWrite", "อนุญาตการเขียนหน่วยความจำผ่านโปรโตคอล CE (ปิดโดยค่าเริ่มต้น)"},
+    {"MCP_Desc_BearerAuth", "ตรวจสอบ Bearer Token เมื่อปิด อุปกรณ์ใดใน LAN ก็เรียก MCP ได้"},
+    {"MCP_Desc_MCPAllowWrite", "อนุญาตให้ MCP เขียนหน่วยความจำและตั้ง Watchpoint (ปิดโดยค่าเริ่มต้น)"},
   };
 }
 

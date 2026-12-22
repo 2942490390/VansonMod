@@ -957,6 +957,21 @@ std::map<std::string, std::string> Lang_EN::getStrings() {
     {"Export_Hint_LAN_Fmt", "LAN is enabled: the config URL uses the primary LAN IP http://%@:%d/mcp (the PC must be on the same LAN as the phone); USB loopback still works at http://127.0.0.1:%d/mcp (PC: iproxy %d %d or adb forward tcp:%d tcp:%d). Bearer auth: %@; Origin allows only this device’s LAN IP and loopback; the write gate still follows “Allow MCP Writes & Watchpoints”."},
     {"Export_Hint_Loopback_Fmt", "USB local only (127.0.0.1): agents on the same device can use the loopback address http://127.0.0.1:%d/mcp directly; PC clients such as Cursor / Codex / CodeBuddy / Antigravity / Claude need USB forwarding first: iproxy %d %d (or adb forward tcp:%d tcp:%d). LAN is off; Bearer auth: %@; the write gate still follows “Allow MCP Writes & Watchpoints”."},
 
+    {"MCP_Badge_Online", "ONLINE"},
+    {"MCP_Badge_Offline", "OFFLINE"},
+    {"MCP_Badge_Pro", "PRO"},
+    {"MCP_Badge_CEServer", "ceserver v6 · ARM64"},
+    {"MCP_Badge_CECommands_Fmt", "Commands %llu"},
+    {"MCP_Badge_DefaultProtocol_Fmt", "Default protocol MCP %@"},
+    {"MCP_Badge_ToolsReq_Fmt", "TOOLS %lu · REQ %llu"},
+    {"MCP_Card_CEEndpoint", "CHEAT ENGINE ENDPOINT"},
+    {"MCP_Card_MCPEndpoint", "MCP ENDPOINT (Claude / Cursor / Antigravity)"},
+    {"MCP_Card_SecurityGate", "SECURITY GATE"},
+    {"MCP_Card_Export", "CONFIGURATION & EXPORT"},
+    {"MCP_Desc_LoopbackOnly", "Listen on loopback only; PC clients need USB forwarding"},
+    {"MCP_Desc_CEAllowWrite", "Allow memory writes over the CE protocol (off by default)"},
+    {"MCP_Desc_BearerAuth", "Require a Bearer token; when off, any LAN device can call MCP"},
+    {"MCP_Desc_MCPAllowWrite", "Allow MCP memory writes and watchpoints (off by default)"},
   };
 }
 
