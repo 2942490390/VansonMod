@@ -51,14 +51,15 @@
 - **RVA / ウォッチポイント / プロセス監査**：モジュール選択、Offset Patch、ARM64 命令プリセット、RVA 記録管理に対応。脱獄環境ではハードウェアウォッチポイントも利用可能です。プロセス監査では、実行前後でどのコード位置や RVA が変化したかを確認できます。
 - **設定と体験改善**：テーマ切替、言語切替、アイコン切替、タブ並び替え、ファジー検索範囲、ロック頻度、防スリープ、iPad 分割表示、横向き、Stage Manager に対応。
 
-## スクリーンショット
+## CE デバッグサービスと MCP 連携
 
-v3.5 の画面プレビューです。表示されるアプリとデータはすべてデモ用のサンプルです。
+- **CE デバッグサービス**：`ceserver v6` を内蔵（既定ポート `52736`）し、USB ループバックと任意の LAN バインドに対応。リモート書き込み、ハードウェアウォッチポイント、デバッグレジスタは書き込みゲートと脱獄条件の制限を受け、非脱獄環境では未対応コマンドが明示的なエラーを返します。
+- **MCP 連携**：MCP Streamable HTTP と SSE を内蔵（既定ポート `52737`）。プロトコルバージョン `2024-11-05` / `2025-06-18` / `2025-11-25` と Pro ツールセット（Write Mode で 44 ツール、Read Mode で 34 ツール表示）に対応。Bearer Token は Keychain に保存され、任意の LAN アクセス、厳格な Origin 検証、独立した書き込みゲートを備えます。
+- **デスクトップチャネルと設定エクスポート**：CE/MCP サービス、ポート、プロトコルバージョン、Bearer 認証、LAN スイッチ、リアルタイムログを一元管理。Cursor、CodeBuddy、WorkBuddy、Codex、Antigravity、Claude、OpenMinis 用の設定をエクスポートできます。
 
-| <div align="center"><img src="../Screenshots/APP_SELECT.PNG" width="100%" alt="プロセス選択"/></div> | <div align="center"><img src="../Screenshots/MEM_DEBUG.PNG" width="100%" alt="メモリデバッグ"/></div> | <div align="center"><img src="../Screenshots/MEM_BROWSER.PNG" width="100%" alt="メモリブラウザー"/></div> | <div align="center"><img src="../Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="Hex 混合表示"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="../Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="ポインター解析"/></div> | <div align="center"><img src="../Screenshots/POINTER_VERIFY.PNG" width="100%" alt="ポインター検証"/></div> | <div align="center"><img src="../Screenshots/POINTER_LOCKER.PNG" width="100%" alt="ポインターロック"/></div> | <div align="center"><img src="../Screenshots/RVA_MANAGER.PNG" width="100%" alt="RVA マネージャー"/></div> |
-| <div align="center"><img src="../Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="スクリプトエディター"/></div> | <div align="center"><img src="../Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="スクリプト作成"/></div> | <div align="center"><img src="../Screenshots/SETTINGS.PNG" width="100%" alt="設定"/></div> | <div align="center"><img src="../Screenshots/SETTINGS_DARK.PNG" width="100%" alt="ダークモードの設定"/></div> |
+## 画面プレビュー
+
+リポジトリにはプレビュー画像が含まれていません。画面上の構成は上記の「主な機能」および「CE デバッグサービスと MCP 連携」の説明を参照してください。
 
 ---
 
@@ -91,15 +92,15 @@ make clean package FINALPACKAGE=1 DEBUG=0
 ./scripts/release.sh
 ```
 
-コントリビューション規則は [CONTRIBUTING](./CONTRIBUTING.md)、非公開の脆弱性報告は [SECURITY](./SECURITY.md) を参照してください。
+コントリビューション規則は [CONTRIBUTING](../CONTRIBUTING.md)、非公開の脆弱性報告は [SECURITY](../SECURITY.md) を参照してください。
 
 ---
 
 ## クレジット
 
-*   Developer: **Vaenshine**
-*   Special Thanks: **Gey1ist**, **Xiczee**, **Zoomin**
-*   Community Support: [iOSGods.com](https://iosgods.com/)
+*   開発者: **Vaenshine**
+*   特別な感謝: **Gey1ist**, **Xiczee**, **Zoomin**
+*   コミュニティサポート: [iOSGods.com](https://iosgods.com/)
 
 ---
 
@@ -115,9 +116,9 @@ make clean package FINALPACKAGE=1 DEBUG=0
 
 ---
 
-## License
+## ライセンス
 
-GPL-3.0. See [LICENSE](./LICENSE).
+GPL-3.0。詳細は [LICENSE](../LICENSE) を参照してください。
 
 ## 配布とプロジェクトの識別情報
 
@@ -133,6 +134,6 @@ VansonMod の名称、ロゴ、アプリアイコン、および公式プロジ�
 
 ---
 
-## Star History
+## スター履歴
 
 [![Star History Chart](https://api.star-history.com/chart?repos=vaenshine/VansonMod&type=date&legend=bottom-right&sealed_token=7GKlgSNa_RYfyFti6u-PKeTxObIt1P6yp9ExhaBjWXgxI78k9FV3xLprlOPWX_Rx4DkQRZ_ub-lWHoqPsTekAaDxkiZKMUhSqDuSCrqhTDn9cR8jQAE_pQ)](https://www.star-history.com/?repos=vaenshine%2FVansonMod&type=date&legend=bottom-right)

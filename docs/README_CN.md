@@ -53,14 +53,15 @@
 - **应用存档与进程审计**：支持 `Documents / Library` 一键备份与还原、多备份管理、系统“文件”导入导出；进程审计可用来查看目标 App 运行前后哪些代码位置或 RVA 发生了变化，并支持导出差异结果与恢复原始字节。
 - **设置与体验优化**：支持主题切换、语言切换、应用图标切换、标签排序、长按底部菜单调整标签顺序、模糊搜索范围切换、锁定频率、防休眠、结果显示限制、检查更新，并原生适配 iPad 分屏、横屏与 Stage Manager。
 
-## 应用截图
+## CE 调试服务与 MCP 协作服务
 
-v3.5 界面预览，应用与数据均为演示示例。
+- **CE 调试服务**：内置 `ceserver v6`（默认端口 `52736`），支持 USB 回环与可选 LAN 绑定；远程写入、硬件断点与调试寄存器仍受写入闸门与越狱条件限制，非越狱环境下不支持的指令会明确返回错误。
+- **MCP 协作服务**：内置 MCP Streamable HTTP + SSE（默认端口 `52737`），支持 `2024-11-05` / `2025-06-18` / `2025-11-25` 协议版本与 Pro 工具集（Write Mode 44 个工具，Read Mode 可见 34 个）；Bearer Token 存于 Keychain，可选 LAN 接入并保留严格 Origin 校验与独立写闸门。
+- **桌面通道与配置导出**：统一管理 CE/MCP 服务、端口、协议版本、Bearer 鉴权、LAN 开关与实时日志；支持导出 Cursor、CodeBuddy、WorkBuddy、Codex、Antigravity、Claude、OpenMinis 可直接使用的配置。
 
-| <div align="center"><img src="../Screenshots/APP_SELECT.PNG" width="100%" alt="进程选择"/></div> | <div align="center"><img src="../Screenshots/MEM_DEBUG.PNG" width="100%" alt="内存调试"/></div> | <div align="center"><img src="../Screenshots/MEM_BROWSER.PNG" width="100%" alt="内存浏览器"/></div> | <div align="center"><img src="../Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="Hex 混合视图"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="../Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="指针分析"/></div> | <div align="center"><img src="../Screenshots/POINTER_VERIFY.PNG" width="100%" alt="指针验证"/></div> | <div align="center"><img src="../Screenshots/POINTER_LOCKER.PNG" width="100%" alt="指针锁定"/></div> | <div align="center"><img src="../Screenshots/RVA_MANAGER.PNG" width="100%" alt="RVA 管理器"/></div> |
-| <div align="center"><img src="../Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="脚本编辑器"/></div> | <div align="center"><img src="../Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="新增脚本"/></div> | <div align="center"><img src="../Screenshots/SETTINGS.PNG" width="100%" alt="设置"/></div> | <div align="center"><img src="../Screenshots/SETTINGS_DARK.PNG" width="100%" alt="深色模式设置"/></div> |
+## 界面预览
+
+仓库不再内置界面截图，请结合上方「功能亮点」与「CE 调试服务与 MCP 协作服务」的文字说明了解界面与能力。
 
 ---
 
@@ -93,7 +94,7 @@ make clean package FINALPACKAGE=1 DEBUG=0
 ./scripts/release.sh
 ```
 
-贡献规则见 [CONTRIBUTING](./CONTRIBUTING.md)，安全问题私下报告见 [SECURITY](./SECURITY.md)。
+贡献规则见 [CONTRIBUTING](../CONTRIBUTING.md)，安全问题私下报告见 [SECURITY](../SECURITY.md)。
 
 ---
 
@@ -124,7 +125,7 @@ make clean package FINALPACKAGE=1 DEBUG=0
 
 ## 开源协议
 
-GPL-3.0。详见 [LICENSE](./LICENSE)。
+GPL-3.0。详见 [LICENSE](../LICENSE)。
 
 ## 分发与项目身份
 

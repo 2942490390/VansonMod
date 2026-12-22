@@ -51,14 +51,15 @@
 - **RVA وwatchpoint وتدقيق العملية**: اختيار الموديول، التصحيح حسب الإزاحة، إعدادات ARM64 الجاهزة، وإدارة RVA؛ ومع الجيلبريك تتوفر watchpoints عتادية. أما تدقيق العملية فيساعد على معرفة مواضع الكود أو قيم RVA التي تغيّرت قبل وبعد تشغيل التطبيق الهدف.
 - **الإعدادات وتجربة الاستخدام**: تبديل الثيم واللغة والأيقونات وترتيب التبويبات ونطاق البحث الضبابي وتردد القفل ومنع السكون، مع دعم iPad split view والوضع الأفقي وStage Manager.
 
-## لقطات الشاشة
+## خدمة تصحيح CE وتعاون MCP
 
-معاينة واجهة v3.5. جميع التطبيقات والبيانات المعروضة أمثلة توضيحية.
+- **خدمة تصحيح CE**: تدعم `ceserver v6` المدمج (المنفذ الافتراضي `52736`) مع USB loopback وربط LAN اختياري؛ تظل الكتابة عن بُعد ونقاط المراقبة المادية وسجلات التصحيح خلف بوابة الكتابة وشروط Jailbreak، وتُرجع الأوامر غير المدعومة أخطاء واضحة على الأجهزة غير المكسورة.
+- **تعاون MCP**: يدعم MCP Streamable HTTP مع SSE مدمج (المنفذ الافتراضي `52737`) وإصدارات البروتوكول `2024-11-05` / `2025-06-18` / `2025-11-25` ومجموعة أدوات Pro (44 أداة في Write Mode و34 ظاهرة في Read Mode)؛ تُخزن رموز Bearer في Keychain، مع وصول LAN اختياري وفحص Origin صارم وبوابة كتابة مستقلة.
+- **قناة سطح المكتب وتصدير الإعداد**: إدارة خدمات CE/MCP والمنافذ وإصدار البروتوكول ومصادقة Bearer ومفاتيح LAN والسجل المباشر؛ وتصدير إعدادات جاهزة لـ Cursor وCodeBuddy وWorkBuddy وCodex وAntigravity وClaude وOpenMinis.
 
-| <div align="center"><img src="../Screenshots/APP_SELECT.PNG" width="100%" alt="اختيار العملية"/></div> | <div align="center"><img src="../Screenshots/MEM_DEBUG.PNG" width="100%" alt="تصحيح الذاكرة"/></div> | <div align="center"><img src="../Screenshots/MEM_BROWSER.PNG" width="100%" alt="متصفح الذاكرة"/></div> | <div align="center"><img src="../Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="عرض Hex المختلط"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="../Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="تحليل المؤشرات"/></div> | <div align="center"><img src="../Screenshots/POINTER_VERIFY.PNG" width="100%" alt="التحقق من المؤشرات"/></div> | <div align="center"><img src="../Screenshots/POINTER_LOCKER.PNG" width="100%" alt="قفل المؤشرات"/></div> | <div align="center"><img src="../Screenshots/RVA_MANAGER.PNG" width="100%" alt="مدير RVA"/></div> |
-| <div align="center"><img src="../Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="محرر السكربتات"/></div> | <div align="center"><img src="../Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="إنشاء سكربت"/></div> | <div align="center"><img src="../Screenshots/SETTINGS.PNG" width="100%" alt="الإعدادات"/></div> | <div align="center"><img src="../Screenshots/SETTINGS_DARK.PNG" width="100%" alt="الإعدادات في الوضع الداكن"/></div> |
+## معاينة الواجهة
+
+لا يتضمن المستودع صور معاينة؛ راجع قسمي «أبرز الميزات» و«خدمة تصحيح CE وتعاون MCP» أعلاه للحصول على وصف نصي للواجهة.
 
 ---
 
@@ -91,15 +92,15 @@ make clean package FINALPACKAGE=1 DEBUG=0
 ./scripts/release.sh
 ```
 
-راجع [CONTRIBUTING](./CONTRIBUTING.md) لقواعد المساهمة و [SECURITY](./SECURITY.md) للإبلاغ الخاص عن الثغرات.
+راجع [CONTRIBUTING](../CONTRIBUTING.md) لقواعد المساهمة و [SECURITY](../SECURITY.md) للإبلاغ الخاص عن الثغرات.
 
 ---
 
 ## الشكر
 
-*   Developer: **Vaenshine**
-*   Special Thanks: **Gey1ist**, **Xiczee**, **Zoomin**
-*   Community Support: [iOSGods.com](https://iosgods.com/)
+*   المطور: **Vaenshine**
+*   شكر خاص: **Gey1ist**, **Xiczee**, **Zoomin**
+*   دعم المجتمع: [iOSGods.com](https://iosgods.com/)
 
 ---
 
@@ -115,9 +116,9 @@ make clean package FINALPACKAGE=1 DEBUG=0
 
 ---
 
-## License
+## الترخيص
 
-GPL-3.0. See [LICENSE](./LICENSE).
+GPL-3.0. راجع [LICENSE](../LICENSE).
 
 ## التوزيع وهوية المشروع
 
@@ -133,6 +134,6 @@ GPL-3.0. See [LICENSE](./LICENSE).
 
 ---
 
-## Star History
+## سجل النجوم
 
 [![Star History Chart](https://api.star-history.com/chart?repos=vaenshine/VansonMod&type=date&legend=bottom-right&sealed_token=7GKlgSNa_RYfyFti6u-PKeTxObIt1P6yp9ExhaBjWXgxI78k9FV3xLprlOPWX_Rx4DkQRZ_ub-lWHoqPsTekAaDxkiZKMUhSqDuSCrqhTDn9cR8jQAE_pQ)](https://www.star-history.com/?repos=vaenshine%2FVansonMod&type=date&legend=bottom-right)

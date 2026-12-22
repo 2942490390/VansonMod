@@ -51,14 +51,15 @@
 - **RVA、斷點監控與進程審計**：支援模組選擇、Offset Patch、ARM64 指令預設、RVA 記錄管理；越獄環境下可使用硬體斷點監控。進程審計可用於查看目標 App 執行前後哪些程式碼位置或 RVA 發生變化。
 - **體驗與設定**：支援主題切換、語言切換、圖示切換、標籤排序、模糊搜尋範圍、鎖定頻率、防休眠，以及 iPad 分割畫面、橫向模式與 Stage Manager。
 
-## 應用截圖
+## CE 偵錯服務與 MCP 協作服務
 
-v3.5 介面預覽，應用程式與資料均為示範範例。
+- **CE 偵錯服務**：內建 `ceserver v6`（預設埠 `52736`），支援 USB 回環與可選 LAN 綁定；遠端寫入、硬體斷點與偵錯暫存器仍受寫入閘門與越獄條件限制，非越獄環境下不支援的指令會明確回傳錯誤。
+- **MCP 協作服務**：內建 MCP Streamable HTTP + SSE（預設埠 `52737`），支援 `2024-11-05` / `2025-06-18` / `2025-11-25` 協定版本與 Pro 工具集（Write Mode 44 個工具，Read Mode 可見 34 個）；Bearer Token 存於 Keychain，可選 LAN 接入並保留嚴格 Origin 驗證與獨立寫入閘門。
+- **桌面通道與設定匯出**：統一管理 CE/MCP 服務、埠、協定版本、Bearer 驗證、LAN 開關與即時日誌；支援匯出 Cursor、CodeBuddy、WorkBuddy、Codex、Antigravity、Claude、OpenMinis 可直接使用的設定。
 
-| <div align="center"><img src="../Screenshots/APP_SELECT.PNG" width="100%" alt="進程選擇"/></div> | <div align="center"><img src="../Screenshots/MEM_DEBUG.PNG" width="100%" alt="記憶體除錯"/></div> | <div align="center"><img src="../Screenshots/MEM_BROWSER.PNG" width="100%" alt="記憶體瀏覽器"/></div> | <div align="center"><img src="../Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="Hex 混合檢視"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="../Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="指標分析"/></div> | <div align="center"><img src="../Screenshots/POINTER_VERIFY.PNG" width="100%" alt="指標驗證"/></div> | <div align="center"><img src="../Screenshots/POINTER_LOCKER.PNG" width="100%" alt="指標鎖定"/></div> | <div align="center"><img src="../Screenshots/RVA_MANAGER.PNG" width="100%" alt="RVA 管理器"/></div> |
-| <div align="center"><img src="../Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="腳本編輯器"/></div> | <div align="center"><img src="../Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="新增腳本"/></div> | <div align="center"><img src="../Screenshots/SETTINGS.PNG" width="100%" alt="設定"/></div> | <div align="center"><img src="../Screenshots/SETTINGS_DARK.PNG" width="100%" alt="深色模式設定"/></div> |
+## 介面預覽
+
+本儲存庫不再內建介面截圖，請搭配上方「功能亮點」與「CE 偵錯服務與 MCP 協作服務」的文字說明瞭解介面與功能。
 
 ---
 
@@ -91,7 +92,7 @@ make clean package FINALPACKAGE=1 DEBUG=0
 ./scripts/release.sh
 ```
 
-貢獻規則見 [CONTRIBUTING](./CONTRIBUTING.md)，安全問題私下回報見 [SECURITY](./SECURITY.md)。
+貢獻規則見 [CONTRIBUTING](../CONTRIBUTING.md)，安全問題私下回報見 [SECURITY](../SECURITY.md)。
 
 ---
 
@@ -117,7 +118,7 @@ make clean package FINALPACKAGE=1 DEBUG=0
 
 ## 開源協議
 
-GPL-3.0。詳見 [LICENSE](./LICENSE)。
+GPL-3.0。詳見 [LICENSE](../LICENSE)。
 
 ## 分發與專案身分
 

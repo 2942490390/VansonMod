@@ -1,4 +1,5 @@
 #import "VMAgentConfigExporter.h"
+#import "../../include/VMLocalization.h"
 
 NSString *const VMAgentConfigExporterErrorDomain = @"com.vanson.mod.agent.configexporter";
 
@@ -66,22 +67,19 @@ static NSString *VMJSONConfigString(NSDictionary *serverEntry, NSError **err) {
 + (NSString *)configPathHintForFormat:(VMAgentConfigFormat)format {
   switch (format) {
     case VMAgentConfigFormatCursor:
-      return @"~/.cursor/mcp.json 或项目级 .cursor/mcp.json";
+      return VMLocal(@"Export_Path_Cursor");
     case VMAgentConfigFormatCodeBuddy:
-      return @"~/.codebuddy/mcp.json";
+      return VMLocal(@"Export_Path_CodeBuddy");
     case VMAgentConfigFormatWorkBuddy:
-      return @"~/.workbuddy/mcp.json";
+      return VMLocal(@"Export_Path_WorkBuddy");
     case VMAgentConfigFormatCodex:
-      return @"~/.codex/config.toml";
+      return VMLocal(@"Export_Path_Codex");
     case VMAgentConfigFormatAntigravity:
-      return @"~/.gemini/config/mcp_config.json 或项目级 .agents/mcp_config.json";
+      return VMLocal(@"Export_Path_Antigravity");
     case VMAgentConfigFormatClaude:
-      return @"macOS: ~/Library/Application Support/Claude/claude_desktop_config.json\n"
-             @"Windows: %APPDATA%\\Claude\\claude_desktop_config.json\n"
-             @"Linux: ~/.config/Claude/claude_desktop_config.json\n"
-             @"移动端 / 其他 Claude 客户端：按客户端支持的方式粘贴或导入 JSON 配置";
+      return VMLocal(@"Export_Path_Claude");
     case VMAgentConfigFormatOpenMinis:
-      return @"OpenMinis App：导入或粘贴 JSON 配置（MCP Servers）";
+      return VMLocal(@"Export_Path_OpenMinis");
   }
   return @"";
 }
@@ -94,26 +92,25 @@ static NSString *VMJSONConfigString(NSDictionary *serverEntry, NSError **err) {
   NSString *note = @"";
   switch (format) {
     case VMAgentConfigFormatCodex:
-      note = @"Codex TOML 仅包含 url；若当前版本不支持自定义 Header，Token 需通过本地代理或环境变量注入（Authorization: Bearer <TOKEN>）。";
+      note = VMLocal(@"Export_Note_Codex");
       break;
     case VMAgentConfigFormatOpenMinis:
-      note = @"OpenMinis：导入或粘贴 JSON 配置（标准 mcpServers，type: \"http\"）。";
+      note = VMLocal(@"Export_Note_OpenMinis");
       break;
     case VMAgentConfigFormatClaude:
-      note = @"Claude Desktop：Settings → Developer → Edit Config 打开配置文件，保存后完全重启 Claude Desktop；"
-             @"移动端 / 其他 Claude 客户端按客户端支持的方式粘贴或导入 JSON 配置。";
+      note = VMLocal(@"Export_Note_Claude");
       break;
     case VMAgentConfigFormatAntigravity:
-      note = @"Antigravity 使用 serverUrl 字段（不是 url）。";
+      note = VMLocal(@"Export_Note_Antigravity");
       break;
     case VMAgentConfigFormatCursor:
     case VMAgentConfigFormatCodeBuddy:
     case VMAgentConfigFormatWorkBuddy:
-      note = @"使用 type: http + url + Authorization Header。";
+      note = VMLocal(@"Export_Note_HTTP");
       break;
   }
   if (!bearerAuthEnabled) {
-    note = [note stringByAppendingString:@"\n当前已关闭鉴权，配置不含 Authorization 头（仅限可信网络使用）。"];
+    note = [note stringByAppendingString:VMLocal(@"Export_Note_BearerOffSuffix")];
   }
   return note;
 }
@@ -146,31 +143,21 @@ static NSString *VMJSONConfigString(NSDictionary *serverEntry, NSError **err) {
                           bearerAuthEnabled:(BOOL)bearerAuthEnabled
                                  lanAddress:(NSString *)lanAddress {
   int effectivePort = (port > 0 && port <= 65535) ? port : 52737;
-  NSString *authText = bearerAuthEnabled ? @"开启（需携带 Bearer Token）" : @"关闭（高风险，仅限可信网络）";
+  NSString *authText = bearerAuthEnabled ? VMLocal(@"Export_Auth_On") : VMLocal(@"Export_Auth_Off");
   if (!loopbackOnly) {
     NSString *trimmed = @"";
     if ([lanAddress isKindOfClass:[NSString class]]) {
       trimmed = [lanAddress stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     }
     if (trimmed.length == 0) {
-      return [NSString stringWithFormat:
-          @"LAN 已开启，但未获取到局域网 IP：配置 URL 已回退回环地址 http://127.0.0.1:%d/mcp；"
-          @"PC 端需与手机处于同一局域网。USB 回环仍可用（PC 端 iproxy %d %d）。"
-          @"Bearer 鉴权：%@；Origin 仅允许本机 LAN IP 与回环来源；写闸门仍受「允许 MCP 写入与断点」控制。",
-          effectivePort, effectivePort, effectivePort, authText];
+      return [NSString stringWithFormat:VMLocal(@"Export_Hint_LANNoIP_Fmt"),
+              effectivePort, effectivePort, effectivePort, authText];
     }
-    return [NSString stringWithFormat:
-        @"LAN 已开启：配置 URL 使用主 LAN IP http://%@:%d/mcp（PC 端需与手机处于同一局域网）；"
-        @"USB 回环仍可用 http://127.0.0.1:%d/mcp（PC 端 iproxy %d %d 或 adb forward tcp:%d tcp:%d）。"
-        @"Bearer 鉴权：%@；Origin 仅允许本机 LAN IP 与回环来源；写闸门仍受「允许 MCP 写入与断点」控制。",
-        trimmed, effectivePort, effectivePort, effectivePort, effectivePort, effectivePort, effectivePort, authText];
+    return [NSString stringWithFormat:VMLocal(@"Export_Hint_LAN_Fmt"),
+            trimmed, effectivePort, effectivePort, effectivePort, effectivePort, effectivePort, effectivePort, authText];
   }
-  return [NSString stringWithFormat:
-      @"仅限 USB 本机（127.0.0.1）：同设备 Agent 可直接使用回环地址 http://127.0.0.1:%d/mcp；"
-      @"PC 上的 Cursor / Codex / CodeBuddy / Antigravity / Claude 等客户端需先做 USB 转发："
-      @"iproxy %d %d（或 adb forward tcp:%d tcp:%d）。"
-      @"LAN 未开启；Bearer 鉴权：%@；写闸门仍受「允许 MCP 写入与断点」控制。",
-      effectivePort, effectivePort, effectivePort, effectivePort, effectivePort, authText];
+  return [NSString stringWithFormat:VMLocal(@"Export_Hint_Loopback_Fmt"),
+          effectivePort, effectivePort, effectivePort, effectivePort, effectivePort, authText];
 }
 
 + (NSString *)configStringForFormat:(VMAgentConfigFormat)format

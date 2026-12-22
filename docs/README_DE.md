@@ -41,7 +41,7 @@ Auf gejailbreakten Geräten bietet VansonMod zusätzlich tiefere Code-Workflows 
 - **Toolbox**: Memory-Locks, Favoriten, Pointer, RVA, Signaturen, Verifier-Dateien und Skripte zentral verwalten.
 - **Settings**: Theme, Sprache, Icons, Tab-Reihenfolge, Suchbereiche, Float-Toleranz, Ergebnislimit und Update-Checks konfigurieren; Tabs lassen sich auch per langem Druck auf das untere Menü schnell umsortieren.
 
-## Highlights
+## Höhepunkte
 
 - **Prozess- und App-Verwaltung**: `Running / All / System`-Ansichten, lokalisierte App-Namen, Versionsanzeige, Favoriten, PID-/Bundle-ID-Kopie, schneller App-Start und Prozessbeendigung.
 - **Speichersuche und Batch-Bearbeitung**: exakte, fuzzy, Gruppen-, Bereichs- und Nearby-Suche, Such-Timeline-Snapshots mit Wiederherstellung, Undo für manuelle Änderungen, größer/kleiner/zwischen-Filter, feste Werte, inkrementelle Bearbeitung, Massen-Lock und Massen-Favoriten.
@@ -51,14 +51,15 @@ Auf gejailbreakten Geräten bietet VansonMod zusätzlich tiefere Code-Workflows 
 - **RVA, Watchpoints und Prozess-Audit**: Modulauswahl, Offset-Patches, ARM64-Presets und RVA-Verwaltung; mit Jailbreak auch Hardware-Watchpoints. Das Prozess-Audit zeigt, welche Code-Positionen oder RVA-Werte sich vor und nach dem Start der Ziel-App geändert haben.
 - **Erlebnis und Einstellungen**: Theme-Wechsel, Sprachwechsel, Icon-Wechsel, Tab-Sortierung, Fuzzy-Suchbereich, Lock-Intervall, Ruhezustand verhindern sowie Unterstützung für iPad Split View, Querformat und Stage Manager.
 
-## Screenshots
+## CE-Debug-Dienst und MCP-Zusammenarbeit
 
-Vorschau der Oberfläche von v3.5. Alle gezeigten Apps und Daten dienen zur Demonstration.
+- **CE-Debug-Dienst**: integriertes `ceserver v6` (Standardport `52736`) mit USB-Loopback und optionaler LAN-Bindung; Remote-Schreiben, Hardware-Watchpoints und Debug-Register bleiben hinter Schreib-Gate und Jailbreak-Prüfungen; nicht unterstützte Befehle melden auf Nicht-Jailbreak-Geräten explizite Fehler.
+- **MCP-Zusammenarbeit**: integriertes MCP Streamable HTTP mit SSE (Standardport `52737`), Protokollversionen `2024-11-05` / `2025-06-18` / `2025-11-25` und Pro-Toolset (44 Tools im Write Mode, 34 sichtbar im Read Mode); Bearer-Token liegen im Keychain, optionaler LAN-Zugriff mit strenger Origin-Prüfung und unabhängigem Schreib-Gate.
+- **Desktop-Kanal & Konfigurationsexport**: CE/MCP-Dienste, Ports, Protokollversion, Bearer-Authentifizierung, LAN-Schalter und Live-Protokolle verwalten; fertige Konfigurationen für Cursor, CodeBuddy, WorkBuddy, Codex, Antigravity, Claude und OpenMinis exportieren.
 
-| <div align="center"><img src="../Screenshots/APP_SELECT.PNG" width="100%" alt="Prozessauswahl"/></div> | <div align="center"><img src="../Screenshots/MEM_DEBUG.PNG" width="100%" alt="Speicherdebugging"/></div> | <div align="center"><img src="../Screenshots/MEM_BROWSER.PNG" width="100%" alt="Speicherbrowser"/></div> | <div align="center"><img src="../Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="Gemischte Hex-Ansicht"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="../Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="Zeigeranalyse"/></div> | <div align="center"><img src="../Screenshots/POINTER_VERIFY.PNG" width="100%" alt="Zeigerprüfung"/></div> | <div align="center"><img src="../Screenshots/POINTER_LOCKER.PNG" width="100%" alt="Zeigersperre"/></div> | <div align="center"><img src="../Screenshots/RVA_MANAGER.PNG" width="100%" alt="RVA-Verwaltung"/></div> |
-| <div align="center"><img src="../Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="Skripteditor"/></div> | <div align="center"><img src="../Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="Skript erstellen"/></div> | <div align="center"><img src="../Screenshots/SETTINGS.PNG" width="100%" alt="Einstellungen"/></div> | <div align="center"><img src="../Screenshots/SETTINGS_DARK.PNG" width="100%" alt="Einstellungen im Dunkelmodus"/></div> |
+## Oberflächenvorschau
+
+Im Repository sind keine Vorschaubilder enthalten; siehe die Abschnitte „Höhepunkte“ und „CE-Debug-Dienst und MCP-Zusammenarbeit“ oben für eine textliche Übersicht der Oberfläche.
 
 ---
 
@@ -68,7 +69,7 @@ Für eine dylib-Edition für injizierte Runtime-Workflows siehe [VansonLoader](h
 
 ---
 
-## Changelog
+## Änderungsprotokoll
 
 Siehe [Releases](https://github.com/vaenshine/VansonMod/releases).
 
@@ -82,7 +83,7 @@ Siehe [Releases](https://github.com/vaenshine/VansonMod/releases).
 
 ---
 
-## Aus Dem Quellcode Bauen
+## Aus dem Quellcode bauen
 
 Voraussetzungen: Theos, Xcode Command Line Tools, Python 3, `ar`, `tar`, `zip` und `unzip`.
 
@@ -91,15 +92,15 @@ make clean package FINALPACKAGE=1 DEBUG=0
 ./scripts/release.sh
 ```
 
-Siehe [CONTRIBUTING](./CONTRIBUTING.md) fuer Beitragsregeln und [SECURITY](./SECURITY.md) fuer private Sicherheitsmeldungen.
+Siehe [CONTRIBUTING](../CONTRIBUTING.md) fuer Beitragsregeln und [SECURITY](../SECURITY.md) fuer private Sicherheitsmeldungen.
 
 ---
 
-## Credits
+## Danksagungen
 
-*   Developer: **Vaenshine**
-*   Special Thanks: **Gey1ist**, **Xiczee**, **Zoomin**
-*   Community Support: [iOSGods.com](https://iosgods.com/)
+*   Entwickler: **Vaenshine**
+*   Besonderer Dank: **Gey1ist**, **Xiczee**, **Zoomin**
+*   Community-Unterstützung: [iOSGods.com](https://iosgods.com/)
 
 ---
 
@@ -115,9 +116,9 @@ Dieses Projekt ist unter GPL-3.0 Open Source. Die Entwicklung basiert auf techni
 
 ---
 
-## License
+## Lizenz
 
-GPL-3.0. See [LICENSE](./LICENSE).
+GPL-3.0. Siehe [LICENSE](../LICENSE).
 
 ## Weitergabe und Projektidentität
 
@@ -133,6 +134,6 @@ Einzelheiten enthält die [Marken- und Distributionsrichtlinie](../TRADEMARKS.md
 
 ---
 
-## Star History
+## Star-Verlauf
 
 [![Star History Chart](https://api.star-history.com/chart?repos=vaenshine/VansonMod&type=date&legend=bottom-right&sealed_token=7GKlgSNa_RYfyFti6u-PKeTxObIt1P6yp9ExhaBjWXgxI78k9FV3xLprlOPWX_Rx4DkQRZ_ub-lWHoqPsTekAaDxkiZKMUhSqDuSCrqhTDn9cR8jQAE_pQ)](https://www.star-history.com/?repos=vaenshine%2FVansonMod&type=date&legend=bottom-right)

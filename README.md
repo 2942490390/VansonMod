@@ -53,14 +53,15 @@ On jailbroken devices, VansonMod unlocks deeper code-level workflows such as **R
 - **App Archives and Process Audit**: supports one-tap backup and restore for `Documents / Library`, multiple archives, and Files app import/export; process audit helps you see which code locations or RVA values changed before and after the target app runs, with diff export and original-byte restore.
 - **Settings and UX Improvements**: supports theme switching, language switching, app icon switching, tab reordering, quick tab reordering by long-pressing the bottom menu, fuzzy search range control, lock interval, prevent sleep, result limits, update checks, and native iPad split view, landscape, and Stage Manager support.
 
-## Screenshots
+## CE Debug Service and MCP Collaboration
 
-v3.5 interface preview. All apps and data shown are demonstration examples.
+- **CE Debug Service**: built-in `ceserver v6` (default port `52736`) with USB loopback and optional LAN binding; remote writes, hardware watchpoints, and debug registers remain behind the write gate and jailbreak checks, and unsupported commands return explicit errors on non-jailbroken devices.
+- **MCP Collaboration Service**: built-in MCP Streamable HTTP with SSE (default port `52737`), protocol versions `2024-11-05` / `2025-06-18` / `2025-11-25`, and the Pro toolset (44 tools in Write Mode, 34 visible in Read Mode); Bearer Tokens live in the Keychain, with optional LAN access, strict Origin validation, and an independent write gate.
+- **Desktop Bridge & Config Export**: manage CE/MCP services, ports, protocol version, Bearer auth, LAN switches, and live logs; export ready-to-use configurations for Cursor, CodeBuddy, WorkBuddy, Codex, Antigravity, Claude, and OpenMinis.
 
-| <div align="center"><img src="./Screenshots/APP_SELECT.PNG" width="100%" alt="Process selection"/></div> | <div align="center"><img src="./Screenshots/MEM_DEBUG.PNG" width="100%" alt="Memory debugging"/></div> | <div align="center"><img src="./Screenshots/MEM_BROWSER.PNG" width="100%" alt="Memory browser"/></div> | <div align="center"><img src="./Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="Mixed Hex view"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="./Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="Pointer analysis"/></div> | <div align="center"><img src="./Screenshots/POINTER_VERIFY.PNG" width="100%" alt="Pointer verification"/></div> | <div align="center"><img src="./Screenshots/POINTER_LOCKER.PNG" width="100%" alt="Pointer locking"/></div> | <div align="center"><img src="./Screenshots/RVA_MANAGER.PNG" width="100%" alt="RVA manager"/></div> |
-| <div align="center"><img src="./Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="Script editor"/></div> | <div align="center"><img src="./Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="Create a script"/></div> | <div align="center"><img src="./Screenshots/SETTINGS.PNG" width="100%" alt="Settings"/></div> | <div align="center"><img src="./Screenshots/SETTINGS_DARK.PNG" width="100%" alt="Settings in dark mode"/></div> |
+## Interface Preview
+
+Preview images are not bundled in this repository; see the Highlights and CE Debug Service and MCP Collaboration sections above for a textual overview of the interface.
 
 ---
 

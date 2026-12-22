@@ -51,14 +51,15 @@
 - **RVA, 워치포인트, 프로세스 감사**: 모듈 선택, Offset Patch, ARM64 프리셋, RVA 기록 관리를 지원하며, 탈옥 환경에서는 하드웨어 워치포인트도 사용할 수 있습니다. 프로세스 감사는 실행 전후 어떤 코드 위치나 RVA 가 바뀌었는지 확인하는 데 사용됩니다.
 - **설정 및 사용성 개선**: 테마 전환, 언어 전환, 아이콘 전환, 탭 재정렬, 퍼지 검색 범위, 잠금 주기, 절전 방지, iPad 분할 화면, 가로 모드, Stage Manager 를 지원합니다.
 
-## 스크린샷
+## CE 디버그 서비스 및 MCP 협업
 
-v3.5 화면 미리보기입니다. 표시된 앱과 데이터는 모두 데모용 예시입니다.
+- **CE 디버그 서비스**: `ceserver v6` 내장(기본 포트 `52736`), USB 루프백 및 선택적 LAN 바인딩 지원. 원격 쓰기, 하드웨어 감시점, 디버그 레지스터는 쓰기 게이트와 탈옥 조건의 제한을 받으며, 비탈옥 환경에서는 지원되지 않는 명령이 명시적 오류를 반환합니다.
+- **MCP 협업**: MCP Streamable HTTP + SSE 내장(기본 포트 `52737`), 프로토콜 버전 `2024-11-05` / `2025-06-18` / `2025-11-25`, Pro 도구 세트(Write Mode 44개, Read Mode 34개 표시). Bearer Token은 Keychain에 저장되며 선택적 LAN 접근, 엄격한 Origin 검증, 독립 쓰기 게이트를 제공합니다.
+- **데스크톱 채널 및 구성 내보내기**: CE/MCP 서비스, 포트, 프로토콜 버전, Bearer 인증, LAN 스위치, 실시간 로그를 관리하고 Cursor, CodeBuddy, WorkBuddy, Codex, Antigravity, Claude, OpenMinis용 구성을 내보낼 수 있습니다.
 
-| <div align="center"><img src="../Screenshots/APP_SELECT.PNG" width="100%" alt="프로세스 선택"/></div> | <div align="center"><img src="../Screenshots/MEM_DEBUG.PNG" width="100%" alt="메모리 디버깅"/></div> | <div align="center"><img src="../Screenshots/MEM_BROWSER.PNG" width="100%" alt="메모리 브라우저"/></div> | <div align="center"><img src="../Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="Hex 혼합 보기"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="../Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="포인터 분석"/></div> | <div align="center"><img src="../Screenshots/POINTER_VERIFY.PNG" width="100%" alt="포인터 검증"/></div> | <div align="center"><img src="../Screenshots/POINTER_LOCKER.PNG" width="100%" alt="포인터 잠금"/></div> | <div align="center"><img src="../Screenshots/RVA_MANAGER.PNG" width="100%" alt="RVA 관리자"/></div> |
-| <div align="center"><img src="../Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="스크립트 편집기"/></div> | <div align="center"><img src="../Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="스크립트 추가"/></div> | <div align="center"><img src="../Screenshots/SETTINGS.PNG" width="100%" alt="설정"/></div> | <div align="center"><img src="../Screenshots/SETTINGS_DARK.PNG" width="100%" alt="다크 모드 설정"/></div> |
+## 인터페이스 미리보기
+
+저장소에 미리보기 이미지가 포함되어 있지 않습니다. 인터페이스 구성은 위의 '주요 기능'과 'CE 디버그 서비스 및 MCP 협업' 설명을 참고하세요.
 
 ---
 
@@ -91,15 +92,15 @@ make clean package FINALPACKAGE=1 DEBUG=0
 ./scripts/release.sh
 ```
 
-기여 규칙은 [CONTRIBUTING](./CONTRIBUTING.md), 비공개 보안 제보는 [SECURITY](./SECURITY.md)를 참고하세요.
+기여 규칙은 [CONTRIBUTING](../CONTRIBUTING.md), 비공개 보안 제보는 [SECURITY](../SECURITY.md)를 참고하세요.
 
 ---
 
 ## 크레딧
 
-*   Developer: **Vaenshine**
-*   Special Thanks: **Gey1ist**, **Xiczee**, **Zoomin**
-*   Community Support: [iOSGods.com](https://iosgods.com/)
+*   개발자: **Vaenshine**
+*   특별 감사: **Gey1ist**, **Xiczee**, **Zoomin**
+*   커뮤니티 지원: [iOSGods.com](https://iosgods.com/)
 
 ---
 
@@ -115,9 +116,9 @@ make clean package FINALPACKAGE=1 DEBUG=0
 
 ---
 
-## License
+## 라이선스
 
-GPL-3.0. See [LICENSE](./LICENSE).
+GPL-3.0. 자세한 내용은 [LICENSE](../LICENSE)를 참조하세요.
 
 ## 배포 및 프로젝트 정체성
 
@@ -133,6 +134,6 @@ VansonMod 이름, 로고, 앱 아이콘 및 공식 프로젝트 정체성은 보
 
 ---
 
-## Star History
+## 스타 기록
 
 [![Star History Chart](https://api.star-history.com/chart?repos=vaenshine/VansonMod&type=date&legend=bottom-right&sealed_token=7GKlgSNa_RYfyFti6u-PKeTxObIt1P6yp9ExhaBjWXgxI78k9FV3xLprlOPWX_Rx4DkQRZ_ub-lWHoqPsTekAaDxkiZKMUhSqDuSCrqhTDn9cR8jQAE_pQ)](https://www.star-history.com/?repos=vaenshine%2FVansonMod&type=date&legend=bottom-right)

@@ -51,24 +51,25 @@ Trên thiết bị đã jailbreak, VansonMod còn mở rộng sang các quy trì
 - **RVA, watchpoint và process audit**: chọn module, patch theo offset, preset ARM64 và quản lý RVA; trên máy jailbreak còn có hardware watchpoint. Process audit giúp xem vị trí mã hoặc giá trị RVA nào đã thay đổi trước và sau khi app mục tiêu chạy.
 - **Trải nghiệm và cài đặt**: chuyển đổi theme, ngôn ngữ, icon, sắp xếp tab, phạm vi fuzzy search, tần suất lock, chống ngủ và hỗ trợ iPad split view, chế độ ngang và Stage Manager.
 
-## Ảnh chụp màn hình
+## Dịch vụ gỡ lỗi CE và cộng tác MCP
 
-Xem trước giao diện v3.5. Các ứng dụng và dữ liệu được hiển thị đều là ví dụ minh họa.
+- **Dịch vụ gỡ lỗi CE**: tích hợp `ceserver v6` (cổng mặc định `52736`), hỗ trợ loopback USB và liên kết LAN tùy chọn; ghi từ xa, điểm theo dõi phần cứng và thanh ghi gỡ lỗi vẫn chịu cổng ghi và điều kiện jailbreak; lệnh không hỗ trợ trả về lỗi rõ ràng trên thiết bị chưa jailbreak.
+- **Cộng tác MCP**: tích hợp MCP Streamable HTTP + SSE (cổng mặc định `52737`), hỗ trợ giao thức `2024-11-05` / `2025-06-18` / `2025-11-25` và bộ công cụ Pro (44 công cụ ở Write Mode, 34 hiển thị ở Read Mode); Bearer Token lưu trong Keychain, có LAN tùy chọn, kiểm tra Origin nghiêm ngặt và cổng ghi độc lập.
+- **Kênh máy tính và xuất cấu hình**: quản lý dịch vụ CE/MCP, cổng, phiên bản giao thức, xác thực Bearer, công tắc LAN và nhật ký trực tiếp; xuất cấu hình dùng ngay cho Cursor, CodeBuddy, WorkBuddy, Codex, Antigravity, Claude và OpenMinis.
 
-| <div align="center"><img src="../Screenshots/APP_SELECT.PNG" width="100%" alt="Chọn tiến trình"/></div> | <div align="center"><img src="../Screenshots/MEM_DEBUG.PNG" width="100%" alt="Gỡ lỗi bộ nhớ"/></div> | <div align="center"><img src="../Screenshots/MEM_BROWSER.PNG" width="100%" alt="Trình duyệt bộ nhớ"/></div> | <div align="center"><img src="../Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="Chế độ xem Hex hỗn hợp"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="../Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="Phân tích con trỏ"/></div> | <div align="center"><img src="../Screenshots/POINTER_VERIFY.PNG" width="100%" alt="Xác minh con trỏ"/></div> | <div align="center"><img src="../Screenshots/POINTER_LOCKER.PNG" width="100%" alt="Khóa con trỏ"/></div> | <div align="center"><img src="../Screenshots/RVA_MANAGER.PNG" width="100%" alt="Trình quản lý RVA"/></div> |
-| <div align="center"><img src="../Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="Trình chỉnh sửa tập lệnh"/></div> | <div align="center"><img src="../Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="Tạo tập lệnh"/></div> | <div align="center"><img src="../Screenshots/SETTINGS.PNG" width="100%" alt="Cài đặt"/></div> | <div align="center"><img src="../Screenshots/SETTINGS_DARK.PNG" width="100%" alt="Cài đặt ở chế độ tối"/></div> |
+## Xem trước giao diện
+
+Kho không kèm ảnh xem trước; hãy xem các mục «Điểm nổi bật» và «Dịch vụ gỡ lỗi CE và cộng tác MCP» ở trên để có mô tả giao diện bằng văn bản.
 
 ---
 
-## Dự Án Liên Quan
+## Dự án liên quan
 
 Đối với phiên bản dylib cho workflow runtime được inject, xem [VansonLoader](https://github.com/vaenshine/vansonloader), bản phái sinh companion dylib của VansonMod.
 
 ---
 
-## Changelog
+## Nhật ký thay đổi
 
 Xem tại [Releases](https://github.com/vaenshine/VansonMod/releases).
 
@@ -82,7 +83,7 @@ Xem tại [Releases](https://github.com/vaenshine/VansonMod/releases).
 
 ---
 
-## Build Tu Ma Nguon
+## Xây dựng từ mã nguồn
 
 Yeu cau: Theos, Xcode Command Line Tools, Python 3, `ar`, `tar`, `zip`, va `unzip`.
 
@@ -91,15 +92,15 @@ make clean package FINALPACKAGE=1 DEBUG=0
 ./scripts/release.sh
 ```
 
-Xem quy tac dong gop tai [CONTRIBUTING](./CONTRIBUTING.md) va bao cao bao mat rieng tu tai [SECURITY](./SECURITY.md).
+Xem quy tac dong gop tai [CONTRIBUTING](../CONTRIBUTING.md) va bao cao bao mat rieng tu tai [SECURITY](../SECURITY.md).
 
 ---
 
 ## Ghi nhận
 
-*   Developer: **Vaenshine**
-*   Special Thanks: **Gey1ist**, **Xiczee**, **Zoomin**
-*   Community Support: [iOSGods.com](https://iosgods.com/)
+*   Nhà phát triển: **Vaenshine**
+*   Cảm ơn đặc biệt: **Gey1ist**, **Xiczee**, **Zoomin**
+*   Hỗ trợ cộng đồng: [iOSGods.com](https://iosgods.com/)
 
 ---
 
@@ -115,9 +116,9 @@ Dự án này là mã nguồn mở theo GPL-3.0. Việc phát triển dựa trê
 
 ---
 
-## License
+## Giấy phép
 
-GPL-3.0. See [LICENSE](./LICENSE).
+GPL-3.0. Xem [LICENSE](../LICENSE).
 
 ## Phân phối và nhận diện dự án
 
@@ -133,6 +134,6 @@ Xem [Chính sách nhãn hiệu và phân phối](../TRADEMARKS.md) để biết 
 
 ---
 
-## Star History
+## Lịch sử sao
 
 [![Star History Chart](https://api.star-history.com/chart?repos=vaenshine/VansonMod&type=date&legend=bottom-right&sealed_token=7GKlgSNa_RYfyFti6u-PKeTxObIt1P6yp9ExhaBjWXgxI78k9FV3xLprlOPWX_Rx4DkQRZ_ub-lWHoqPsTekAaDxkiZKMUhSqDuSCrqhTDn9cR8jQAE_pQ)](https://www.star-history.com/?repos=vaenshine%2FVansonMod&type=date&legend=bottom-right)

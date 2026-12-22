@@ -51,24 +51,25 @@ En dispositivos con jailbreak, VansonMod también habilita flujos más profundos
 - **RVA, watchpoints y auditoría del proceso**: selección de módulos, parches por offset, presets ARM64 y gestión RVA; con jailbreak también hay watchpoints por hardware. La auditoría de procesos permite ver qué posiciones de código o valores RVA cambiaron antes y después de ejecutar la app objetivo.
 - **Experiencia y ajustes**: cambio de tema, idioma, iconos, orden de pestañas, rango fuzzy, frecuencia de bloqueo, evitar suspensión y compatibilidad con iPad split view, horizontal y Stage Manager.
 
-## Capturas
+## Servicio de depuración CE y colaboración MCP
 
-Vista previa de la interfaz v3.5. Las aplicaciones y los datos mostrados son ejemplos de demostración.
+- **Servicio de depuración CE**: `ceserver v6` integrado (puerto predeterminado `52736`) con bucle USB y enlace LAN opcional; las escrituras remotas, puntos de vigilancia de hardware y registros de depuración siguen sujetos al bloqueo de escritura y a las condiciones de jailbreak; los comandos no admitidos devuelven errores explícitos en dispositivos sin jailbreak.
+- **Colaboración MCP**: MCP Streamable HTTP con SSE integrado (puerto predeterminado `52737`), versiones de protocolo `2024-11-05` / `2025-06-18` / `2025-11-25` y conjunto de herramientas Pro (44 en Write Mode, 34 visibles en Read Mode); los Bearer Token se guardan en Keychain, con acceso LAN opcional, validación estricta de Origin y bloqueo de escritura independiente.
+- **Canal de escritorio y exportación de configuración**: gestiona servicios CE/MCP, puertos, versión de protocolo, autenticación Bearer, interruptores LAN y registros en vivo; exporta configuraciones listas para Cursor, CodeBuddy, WorkBuddy, Codex, Antigravity, Claude y OpenMinis.
 
-| <div align="center"><img src="../Screenshots/APP_SELECT.PNG" width="100%" alt="Selección de procesos"/></div> | <div align="center"><img src="../Screenshots/MEM_DEBUG.PNG" width="100%" alt="Depuración de memoria"/></div> | <div align="center"><img src="../Screenshots/MEM_BROWSER.PNG" width="100%" alt="Explorador de memoria"/></div> | <div align="center"><img src="../Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="Vista Hex mixta"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="../Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="Análisis de punteros"/></div> | <div align="center"><img src="../Screenshots/POINTER_VERIFY.PNG" width="100%" alt="Verificación de punteros"/></div> | <div align="center"><img src="../Screenshots/POINTER_LOCKER.PNG" width="100%" alt="Bloqueo de punteros"/></div> | <div align="center"><img src="../Screenshots/RVA_MANAGER.PNG" width="100%" alt="Gestor RVA"/></div> |
-| <div align="center"><img src="../Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="Editor de scripts"/></div> | <div align="center"><img src="../Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="Crear un script"/></div> | <div align="center"><img src="../Screenshots/SETTINGS.PNG" width="100%" alt="Ajustes"/></div> | <div align="center"><img src="../Screenshots/SETTINGS_DARK.PNG" width="100%" alt="Ajustes en modo oscuro"/></div> |
+## Vista previa de la interfaz
+
+El repositorio no incluye imágenes de vista previa; consulta las secciones «Funciones destacadas» y «Servicio de depuración CE y colaboración MCP» arriba para una descripción textual de la interfaz.
 
 ---
 
-## Proyecto Relacionado
+## Proyecto relacionado
 
 Para una edición dylib orientada a flujos de runtime inyectados, consulte [VansonLoader](https://github.com/vaenshine/vansonloader), el derivado dylib complementario de VansonMod.
 
 ---
 
-## Changelog
+## Registro de cambios
 
 Consulta [Releases](https://github.com/vaenshine/VansonMod/releases).
 
@@ -82,7 +83,7 @@ Consulta [Releases](https://github.com/vaenshine/VansonMod/releases).
 
 ---
 
-## Compilar Desde El Codigo Fuente
+## Compilar desde el código fuente
 
 Requisitos: Theos, Xcode Command Line Tools, Python 3, `ar`, `tar`, `zip` y `unzip`.
 
@@ -91,15 +92,15 @@ make clean package FINALPACKAGE=1 DEBUG=0
 ./scripts/release.sh
 ```
 
-Consulta [CONTRIBUTING](./CONTRIBUTING.md) para reglas de contribucion y [SECURITY](./SECURITY.md) para reportes privados de seguridad.
+Consulta [CONTRIBUTING](../CONTRIBUTING.md) para reglas de contribucion y [SECURITY](../SECURITY.md) para reportes privados de seguridad.
 
 ---
 
 ## Créditos
 
-*   Developer: **Vaenshine**
-*   Special Thanks: **Gey1ist**, **Xiczee**, **Zoomin**
-*   Community Support: [iOSGods.com](https://iosgods.com/)
+*   Desarrollador: **Vaenshine**
+*   Agradecimientos especiales: **Gey1ist**, **Xiczee**, **Zoomin**
+*   Apoyo comunitario: [iOSGods.com](https://iosgods.com/)
 
 ---
 
@@ -115,9 +116,9 @@ Este proyecto es de código abierto bajo GPL-3.0. El desarrollo se basa en inves
 
 ---
 
-## License
+## Licencia
 
-GPL-3.0. See [LICENSE](./LICENSE).
+GPL-3.0. Consulta [LICENSE](../LICENSE).
 
 ## Distribución e identidad del proyecto
 
@@ -133,6 +134,6 @@ Consulte la [Política de marcas y distribución](../TRADEMARKS.md) para obtener
 
 ---
 
-## Star History
+## Historial de estrellas
 
 [![Star History Chart](https://api.star-history.com/chart?repos=vaenshine/VansonMod&type=date&legend=bottom-right&sealed_token=7GKlgSNa_RYfyFti6u-PKeTxObIt1P6yp9ExhaBjWXgxI78k9FV3xLprlOPWX_Rx4DkQRZ_ub-lWHoqPsTekAaDxkiZKMUhSqDuSCrqhTDn9cR8jQAE_pQ)](https://www.star-history.com/?repos=vaenshine%2FVansonMod&type=date&legend=bottom-right)

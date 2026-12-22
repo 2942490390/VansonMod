@@ -51,14 +51,15 @@
 - **RVA, watchpoint และ process audit**: เลือกโมดูล แพตช์ตาม offset ใช้ preset ARM64 และจัดการ RVA; บนเครื่อง jailbreak ยังใช้ hardware watchpoint ได้ด้วย ส่วน process audit ใช้ดูว่าตำแหน่งโค้ดหรือค่า RVA จุดใดเปลี่ยนไปก่อนและหลังการรันแอปเป้าหมาย
 - **การใช้งานและการตั้งค่า**: เปลี่ยนธีม ภาษา ไอคอน ลำดับแท็บ ช่วง fuzzy search ความถี่ lock ป้องกันเครื่องพัก และรองรับ iPad split view แนวนอน และ Stage Manager
 
-## ภาพหน้าจอ
+## บริการดีบัก CE และการทำงานร่วมกับ MCP
 
-ตัวอย่างหน้าจอ v3.5 แอปและข้อมูลทั้งหมดที่แสดงเป็นตัวอย่างสำหรับการสาธิต
+- **บริการดีบัก CE**: มี `ceserver v6` ในตัว (พอร์ตเริ่มต้น `52736`) รองรับ USB loopback และการผูก LAN แบบเลือกได้ การเขียนระยะไกล Hardware Watchpoint และรีจิสเตอร์ดีบักยังคงอยู่ภายใต้ประตูการเขียนและเงื่อนไข Jailbreak คำสั่งที่ไม่รองรับจะคืนค่าข้อผิดพลาดชัดเจนบนอุปกรณ์ที่ไม่ Jailbreak
+- **การทำงานร่วมกับ MCP**: มี MCP Streamable HTTP + SSE ในตัว (พอร์ตเริ่มต้น `52737`) รองรับโปรโตคอล `2024-11-05` / `2025-06-18` / `2025-11-25` และชุดเครื่องมือ Pro (Write Mode 44 เครื่องมือ, Read Mode แสดง 34) Bearer Token เก็บใน Keychain รองรับ LAN แบบเลือกได้ มีการตรวจ Origin เข้มงวดและประตูการเขียนแยกอิสระ
+- **ช่องทางเดสก์ท็อปและการส่งออกการตั้งค่า**: จัดการบริการ CE/MCP พอร์ต เวอร์ชันโปรโตคอล การยืนยันตัวตน Bearer สวิตช์ LAN และบันทึกสด ส่งออกการตั้งค่าสำหรับ Cursor, CodeBuddy, WorkBuddy, Codex, Antigravity, Claude และ OpenMinis ได้ทันที
 
-| <div align="center"><img src="../Screenshots/APP_SELECT.PNG" width="100%" alt="เลือกโปรเซส"/></div> | <div align="center"><img src="../Screenshots/MEM_DEBUG.PNG" width="100%" alt="ดีบักหน่วยความจำ"/></div> | <div align="center"><img src="../Screenshots/MEM_BROWSER.PNG" width="100%" alt="เบราว์เซอร์หน่วยความจำ"/></div> | <div align="center"><img src="../Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="มุมมอง Hex แบบผสม"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="../Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="วิเคราะห์พอยน์เตอร์"/></div> | <div align="center"><img src="../Screenshots/POINTER_VERIFY.PNG" width="100%" alt="ตรวจสอบพอยน์เตอร์"/></div> | <div align="center"><img src="../Screenshots/POINTER_LOCKER.PNG" width="100%" alt="ล็อกพอยน์เตอร์"/></div> | <div align="center"><img src="../Screenshots/RVA_MANAGER.PNG" width="100%" alt="ตัวจัดการ RVA"/></div> |
-| <div align="center"><img src="../Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="ตัวแก้ไขสคริปต์"/></div> | <div align="center"><img src="../Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="สร้างสคริปต์"/></div> | <div align="center"><img src="../Screenshots/SETTINGS.PNG" width="100%" alt="การตั้งค่า"/></div> | <div align="center"><img src="../Screenshots/SETTINGS_DARK.PNG" width="100%" alt="การตั้งค่าในโหมดมืด"/></div> |
+## ตัวอย่างอินเทอร์เฟซ
+
+ที่เก็บโค้ดไม่ได้รวมภาพตัวอย่าง โปรดดูส่วน «จุดเด่น» และ «บริการดีบัก CE และการทำงานร่วมกับ MCP» ด้านบนสำหรับคำอธิบายอินเทอร์เฟซแบบข้อความ
 
 ---
 
@@ -82,7 +83,7 @@
 
 ---
 
-## Build จากซอร์ส
+## สร้างจากซอร์สโค้ด
 
 สิ่งที่ต้องมี: Theos, Xcode Command Line Tools, Python 3, `ar`, `tar`, `zip`, และ `unzip`
 
@@ -91,15 +92,15 @@ make clean package FINALPACKAGE=1 DEBUG=0
 ./scripts/release.sh
 ```
 
-ดูกติกาการ contribute ที่ [CONTRIBUTING](./CONTRIBUTING.md) และการรายงานช่องโหว่แบบส่วนตัวที่ [SECURITY](./SECURITY.md)
+ดูกติกาการ contribute ที่ [CONTRIBUTING](../CONTRIBUTING.md) และการรายงานช่องโหว่แบบส่วนตัวที่ [SECURITY](../SECURITY.md)
 
 ---
 
 ## เครดิต
 
-*   Developer: **Vaenshine**
-*   Special Thanks: **Gey1ist**, **Xiczee**, **Zoomin**
-*   Community Support: [iOSGods.com](https://iosgods.com/)
+*   นักพัฒนา: **Vaenshine**
+*   ขอบคุณเป็นพิเศษ: **Gey1ist**, **Xiczee**, **Zoomin**
+*   การสนับสนุนชุมชน: [iOSGods.com](https://iosgods.com/)
 
 ---
 
@@ -115,9 +116,9 @@ make clean package FINALPACKAGE=1 DEBUG=0
 
 ---
 
-## License
+## สัญญาอนุญาต
 
-GPL-3.0. See [LICENSE](./LICENSE).
+GPL-3.0 ดู [LICENSE](../LICENSE)
 
 ## การแจกจ่ายและอัตลักษณ์ของโปรเจกต์
 
@@ -133,6 +134,6 @@ GPL-3.0 อนุญาตให้บุคคลที่สามแจกจ
 
 ---
 
-## Star History
+## ประวัติดาว
 
 [![Star History Chart](https://api.star-history.com/chart?repos=vaenshine/VansonMod&type=date&legend=bottom-right&sealed_token=7GKlgSNa_RYfyFti6u-PKeTxObIt1P6yp9ExhaBjWXgxI78k9FV3xLprlOPWX_Rx4DkQRZ_ub-lWHoqPsTekAaDxkiZKMUhSqDuSCrqhTDn9cR8jQAE_pQ)](https://www.star-history.com/?repos=vaenshine%2FVansonMod&type=date&legend=bottom-right)

@@ -51,18 +51,19 @@
 - **RVA, watchpoint и аудит процесса**: выбор модуля, патчи по смещению, ARM64-пресеты и управление RVA; при наличии джейлбрейка доступны аппаратные watchpoint. Аудит процесса позволяет увидеть, какие позиции кода или значения RVA изменились до и после запуска целевого приложения.
 - **Настройки и UX**: переключение темы, языка, иконок, порядка вкладок, диапазона fuzzy-поиска, частоты lock, предотвращение сна и поддержка iPad split view, горизонтального режима и Stage Manager.
 
-## Скриншоты
+## Служба отладки CE и совместная работа MCP
 
-Предварительный просмотр интерфейса v3.5. Все показанные приложения и данные — демонстрационные примеры.
+- **Служба отладки CE**: встроенный `ceserver v6` (порт по умолчанию `52736`) с USB-петлёй и необязательной привязкой к LAN; удалённая запись, аппаратные точки просмотра и отладочные регистры по-прежнему ограничены шлюзом записи и условиями джейлбрейка; неподдерживаемые команды возвращают явные ошибки на устройствах без джейлбрейка.
+- **Совместная работа MCP**: встроенный MCP Streamable HTTP с SSE (порт по умолчанию `52737`), версии протокола `2024-11-05` / `2025-06-18` / `2025-11-25` и набор Pro-инструментов (44 инструмента в Write Mode, 34 видимых в Read Mode); Bearer-токены хранятся в Keychain, есть необязательный LAN-доступ, строгая проверка Origin и независимый шлюз записи.
+- **Канал рабочего стола и экспорт конфигурации**: управляйте службами CE/MCP, портами, версией протокола, аутентификацией Bearer, переключателями LAN и журналом в реальном времени; экспортируйте готовые конфигурации для Cursor, CodeBuddy, WorkBuddy, Codex, Antigravity, Claude и OpenMinis.
 
-| <div align="center"><img src="../Screenshots/APP_SELECT.PNG" width="100%" alt="Выбор процесса"/></div> | <div align="center"><img src="../Screenshots/MEM_DEBUG.PNG" width="100%" alt="Отладка памяти"/></div> | <div align="center"><img src="../Screenshots/MEM_BROWSER.PNG" width="100%" alt="Обозреватель памяти"/></div> | <div align="center"><img src="../Screenshots/MEM_HEX_MIX.PNG" width="100%" alt="Смешанный Hex-режим"/></div> |
-| :---: | :---: | :---: | :---: |
-| <div align="center"><img src="../Screenshots/POINTER_ANALYSIS.PNG" width="100%" alt="Анализ указателей"/></div> | <div align="center"><img src="../Screenshots/POINTER_VERIFY.PNG" width="100%" alt="Проверка указателей"/></div> | <div align="center"><img src="../Screenshots/POINTER_LOCKER.PNG" width="100%" alt="Блокировка указателей"/></div> | <div align="center"><img src="../Screenshots/RVA_MANAGER.PNG" width="100%" alt="Менеджер RVA"/></div> |
-| <div align="center"><img src="../Screenshots/SCRIPT_EDITOR.PNG" width="100%" alt="Редактор скриптов"/></div> | <div align="center"><img src="../Screenshots/SCRIPT_CREATE.PNG" width="100%" alt="Создание скрипта"/></div> | <div align="center"><img src="../Screenshots/SETTINGS.PNG" width="100%" alt="Настройки"/></div> | <div align="center"><img src="../Screenshots/SETTINGS_DARK.PNG" width="100%" alt="Настройки в тёмной теме"/></div> |
+## Предпросмотр интерфейса
+
+В репозитории нет изображений предпросмотра; смотрите разделы «Основные возможности» и «Служба отладки CE и совместная работа MCP» выше для текстового описания интерфейса.
 
 ---
 
-## Связанный Проект
+## Связанный проект
 
 Для dylib-редакции под внедренные runtime-сценарии смотрите [VansonLoader](https://github.com/vaenshine/vansonloader), companion dylib-производную VansonMod.
 
@@ -82,7 +83,7 @@
 
 ---
 
-## Сборка Из Исходников
+## Сборка из исходников
 
 Требования: Theos, Xcode Command Line Tools, Python 3, `ar`, `tar`, `zip` и `unzip`.
 
@@ -91,15 +92,15 @@ make clean package FINALPACKAGE=1 DEBUG=0
 ./scripts/release.sh
 ```
 
-Правила участия см. в [CONTRIBUTING](./CONTRIBUTING.md), приватные отчеты о безопасности см. в [SECURITY](./SECURITY.md).
+Правила участия см. в [CONTRIBUTING](../CONTRIBUTING.md), приватные отчеты о безопасности см. в [SECURITY](../SECURITY.md).
 
 ---
 
 ## Благодарности
 
-*   Developer: **Vaenshine**
-*   Special Thanks: **Gey1ist**, **Xiczee**, **Zoomin**
-*   Community Support: [iOSGods.com](https://iosgods.com/)
+*   Разработчик: **Vaenshine**
+*   Особая благодарность: **Gey1ist**, **Xiczee**, **Zoomin**
+*   Поддержка сообщества: [iOSGods.com](https://iosgods.com/)
 
 ---
 
@@ -115,9 +116,9 @@ make clean package FINALPACKAGE=1 DEBUG=0
 
 ---
 
-## License
+## Лицензия
 
-GPL-3.0. See [LICENSE](./LICENSE).
+GPL-3.0. См. [LICENSE](../LICENSE).
 
 ## Распространение и идентичность проекта
 
@@ -133,6 +134,6 @@ GPL-3.0 разрешает третьим лицам платно распрос
 
 ---
 
-## Star History
+## История звёзд
 
 [![Star History Chart](https://api.star-history.com/chart?repos=vaenshine/VansonMod&type=date&legend=bottom-right&sealed_token=7GKlgSNa_RYfyFti6u-PKeTxObIt1P6yp9ExhaBjWXgxI78k9FV3xLprlOPWX_Rx4DkQRZ_ub-lWHoqPsTekAaDxkiZKMUhSqDuSCrqhTDn9cR8jQAE_pQ)](https://www.star-history.com/?repos=vaenshine%2FVansonMod&type=date&legend=bottom-right)
