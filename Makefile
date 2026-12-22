@@ -134,7 +134,6 @@ VansonMod_FILES = \
 	src/Agent/CE/VMCESHandleTable.mm \
 	src/Agent/CE/VMCEServerAdapter.mm \
 	src/Agent/CE/VMCEServer.mm \
-	src/AgentUI/VMAgentViewController.mm \
 	src/AgentUI/VMMCPSettingsViewController.mm
 
 # 依赖框架

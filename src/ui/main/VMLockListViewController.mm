@@ -15,7 +15,6 @@
 #import "../pointer/VMPointerVerifierViewController.h"
 #import "../pointer/VMSignatureLockCell.h"
 #import "VMScriptViewController.h"
-#import "../../AgentUI/VMAgentViewController.h"
 #import "include/VMDataSession.h"
 #import "include/VMLocalization.h"
 #import "include/VMLockEngine.h"
@@ -1380,25 +1379,12 @@ kern_return_t mach_vm_write(vm_map_t, mach_vm_address_t, vm_offset_t,
     }
   }
 
-  UIBarButtonItem *agentBtn = [[UIBarButtonItem alloc]
-      initWithImage:[UIImage systemImageNamed:@"sparkles"]
-              style:UIBarButtonItemStylePlain
-             target:self
-             action:@selector(openAgentPage)];
-  agentBtn.accessibilityLabel = @"Agent";
-  [rightBtns addObject:agentBtn];
-
   self.navigationItem.rightBarButtonItems = rightBtns;
   UIBarButtonItem *select = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"checkmark.circle"]
       style:UIBarButtonItemStylePlain target:self action:@selector(enterBatchMode)];
   select.accessibilityLabel = TR(@"Btn_Batch_Select");
   UIBarButtonItem *back = self.navigationItem.leftBarButtonItem;
   self.navigationItem.leftBarButtonItems = back ? @[back, select] : @[select];
-}
-
-- (void)openAgentPage {
-  VMAgentViewController *agent = [[VMAgentViewController alloc] init];
-  [self.navigationController pushViewController:agent animated:YES];
 }
 
 - (void)backToFolderList {
