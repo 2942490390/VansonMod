@@ -664,25 +664,15 @@
   [self vm_refreshEndpointVisibilityLabel];
 }
 
-/// 按当前 LAN/Bearer 状态局部拼装可见性提示（P13 不改 VMAgentConfigExporter，P14 再统一文案）。
+/// 端点可见性 / USB / LAN 提示统一由 VMAgentConfigExporter 生成（单一来源）。
 - (void)vm_refreshEndpointVisibilityLabel {
   VMAgentSettings *settings = [VMAgentSettings sharedSettings];
   int port = [self vm_currentMCPPort];
-  if (!settings.mcpLoopbackOnly) {
-    NSString *lanIP = [VMLANAddress primaryLANIPv4Address];
-    NSString *lanEndpoint = lanIP.length > 0
-        ? [NSString stringWithFormat:@"http://%@:%d/mcp", lanIP, port]
-        : @"未获取到局域网 IP";
-    self.endpointVisibilityLabel.text = [NSString stringWithFormat:
-        @"LAN 已开启（当前端点 %@）：同网段设备需携带 Bearer Token，且 Origin 仅允许本机 LAN IP；"
-        @"Bearer 当前%@；写闸门仍受上方「允许 MCP 写入与断点」控制；PC 端仍可执行 iproxy %d %d 走 USB 回环。",
-        lanEndpoint, settings.mcpBearerAuthEnabled ? @"开启" : @"关闭（高风险）", port, port];
-  } else {
-    self.endpointVisibilityLabel.text = [NSString stringWithFormat:
-        @"仅限 USB 本机（127.0.0.1）：PC 端先执行 iproxy %d %d（或 adb forward tcp:%d tcp:%d）；"
-        @"LAN 未开启；同设备 Agent 可直接使用回环地址。",
-        port, port, port, port];
-  }
+  self.endpointVisibilityLabel.text =
+      [VMAgentConfigExporter loopbackVisibilityHintForPort:port
+                                              loopbackOnly:settings.mcpLoopbackOnly
+                                         bearerAuthEnabled:settings.mcpBearerAuthEnabled
+                                                lanAddress:[VMLANAddress primaryLANIPv4Address]];
 }
 
 - (NSString *)vm_displayToken {
@@ -1013,8 +1003,10 @@
 
 - (void)vm_refreshExportUI {
   [self vm_rebuildConfigFormatMenu];
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
   NSString *pathHint = [VMAgentConfigExporter configPathHintForFormat:self.configFormat] ?: @"";
-  NSString *extraNote = [VMAgentConfigExporter extraNoteForFormat:self.configFormat] ?: @"";
+  NSString *extraNote = [VMAgentConfigExporter extraNoteForFormat:self.configFormat
+                                                bearerAuthEnabled:settings.mcpBearerAuthEnabled] ?: @"";
   NSMutableString *hint = [NSMutableString stringWithFormat:@"配置路径：%@", pathHint];
   if (extraNote.length > 0) {
     [hint appendFormat:@"\n%@", extraNote];
@@ -1026,10 +1018,15 @@
 - (void)vm_copyMCPConfig {
   VMAgentSettings *settings = [VMAgentSettings sharedSettings];
   int port = [self vm_currentMCPPort];
+  // Bearer 关闭时不读取 Keychain、不生成 Authorization；成功才写剪贴板，失败不输出半截含 Token 文本。
+  NSString *token = settings.mcpBearerAuthEnabled ? settings.mcpBearerToken : nil;
   NSError *error = nil;
   NSString *config = [VMAgentConfigExporter configStringForFormat:self.configFormat
                                                              port:port
-                                                            token:settings.mcpBearerToken
+                                                            token:token
+                                                    bearerEnabled:settings.mcpBearerAuthEnabled
+                                                     loopbackOnly:settings.mcpLoopbackOnly
+                                                       lanAddress:[VMLANAddress primaryLANIPv4Address]
                                                             error:&error];
   if (config.length == 0) {
     [self vm_flashButton:self.configCopyButton
@@ -1044,8 +1041,11 @@
 }
 
 - (void)vm_copyEndpointURL {
+  VMAgentSettings *settings = [VMAgentSettings sharedSettings];
   int port = [self vm_currentMCPPort];
-  NSString *url = [VMAgentConfigExporter endpointURLStringForPort:port];
+  NSString *url = [VMAgentConfigExporter endpointURLStringForPort:port
+                                                     loopbackOnly:settings.mcpLoopbackOnly
+                                                       lanAddress:[VMLANAddress primaryLANIPv4Address]];
   if (url.length == 0) {
     [self vm_flashButton:self.endpointCopyButton
                     title:@"导出失败"
